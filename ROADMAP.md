@@ -27,6 +27,20 @@ Use the [native storage guide](docs/native-storage.md) to create a library, chec
 
 TapeDeck checks the original part before each upload. When a recording has changed, verify the source before retrying. The [storage guide](docs/native-storage.md) covers recovery into a new library.
 
+## One program for broadcast, streaming and on-demand viewing
+
+Imagine a show premiering at 8 pm. The station sends the same approved version to a transmitter and to a live streaming channel. At 9 pm the episode appears in the catalog for viewers who have access. If an online license excludes one segment, the broadcast continues while online viewers get an approved replacement. Each output has its own history.
+
+| Target | What to build | How to demonstrate it |
+| --- | --- | --- |
+| **0.7.0** | Give each title, episode, tape revision and rendition a stable ID. Attach the approved program, audio tracks, captions, art, quality review and release rules. Record separate broadcast, live streaming, catch-up and on-demand rights. | Save two cuts with different rights. Reopen the exact approved cut and its settings. A draft or missing grant cannot go public. |
+| **0.8.0** | Send the same program to MPEG-TS and adaptive HLS together. Keep unrelated services separate. Verify clocks, keyframes, audio, captions, ad markers and metadata. | Play a selected program through both paths. Switch rendition while monitoring the broadcast output. Recover each independently. |
+| **0.9.0** | Schedule a premiere, repeats, catch-up and expiry with explicit time zones. Preview eligibility by viewer, channel, region and time. Route a blackout slate or substitute independently per output. | Rehearse a restricted segment, a schedule correction and an expired grant. Check both recordings against the as-run log and verify the online schedule after restart. |
+| **1.0.0** | Prove simultaneous station and streaming operation under load. Verify access enforcement on the origin and recheck permission when playback renews. | Interrupt one destination, restart the scheduler and restore the library. Verify continuity on the other output, no duplicate events and no unauthorized access to restricted files. |
+| **1.1 proposal** | Launch a viewer service with accounts, groups and subscriptions or invitations. Browse permitted series, episodes, live channels and upcoming releases. Add search, a watchlist, resume and a program guide. Deliver through an optional CDN in front of a private origin. | Two accounts see different catalogs and playback choices. Test release, expiry, revocation, cached playlists, direct segment links, subtitles and artwork. A stale URL must stop granting access within the documented policy window. |
+
+Keep the original, private measurements, unpublished cuts and credentials outside the delivery catalog. A viewing grant is separate from edit, export or scheduling permission. Only approved renditions and metadata enter delivery. Review provider, region, cost, rights and any content protection requirements before a real launch.
+
 ## 0.7.0 · Reproduce an experiment
 
 In development, the local viewer compares two saved previews for a variant. Reopen either by ID or export a queue recipe for another run. Next connect the full measurement history to the player and the encoder controls.
