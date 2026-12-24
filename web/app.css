@@ -84,7 +84,31 @@ select {
 @media (forced-colors:active) { select { appearance:auto } }
 #experiment { margin-top:.6rem; padding:0 .8rem; border-radius:6px; background:#0d191e }
 #experiment summary { padding:.65rem 0; color:var(--source); font-weight:600 }
-#open-pair { display:block; font:.82rem/1.55 var(--mono); padding:.5rem 0 .9rem; overflow-wrap:anywhere; user-select:all }
+#experiment[open] { padding-bottom:.8rem }
+#review-status { color:var(--b); margin-bottom:.5rem }
+#retry-reviews { font-size:.875rem; margin-bottom:.85rem }
+#review-pickers { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.65rem }
+#review-pickers label { color:var(--sub); font-size:.85rem; min-width:0 }
+#review-pickers select { display:block; width:100%; margin-top:.3rem; color:var(--text) }
+#reviews { margin-bottom:1rem }
+#reviews table {
+  width:100%; table-layout:fixed; border-collapse:collapse; margin:.7rem 0 .5rem;
+  font-size:.84rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+#reviews th,#reviews td { padding:.32rem .4rem; text-align:left; vertical-align:top; border-bottom:1px solid var(--line) }
+#reviews th { color:var(--sub); font-weight:500 }
+#reviews thead th { font-weight:650 }
+#reviews tr > :nth-child(2) { background:#193637 }
+#reviews #chosen-label { color:var(--a) }
+#reviews tr:first-child td { font-weight:700 }
+#reviews .warning { color:var(--b) }
+#record { margin:.6rem 0 0 }
+#export-pair,#replay { border-top:1px solid var(--line); margin-top:.85rem; padding-top:.75rem }
+#experiment code { display:block; font:.82rem/1.55 var(--mono); padding-top:.5rem; overflow-wrap:anywhere; user-select:all }
+#experiment .command { display:flex; align-items:center; justify-content:space-between; gap:.7rem }
+#experiment .command button { flex:none; color:var(--a); font-size:.86rem }
+#experiment .command ~ [role="status"]:not(:empty) { color:var(--a); margin-top:.4rem }
+#export-guide { margin-top:.75rem }
 .metadata { margin-top:1rem; border-top:1px solid #3a4c57; padding:1rem 0 .25rem; flex-wrap:wrap }
 #file { color:var(--source); overflow-wrap:anywhere; font-weight:600 }
 #file::before { content:"↓ "; font:1.12rem var(--mono) }
@@ -114,4 +138,9 @@ footer a { font-weight:600; text-decoration:none }
   .channels button { padding:.5rem }
   .metadata { margin-top:.75rem; padding-top:.75rem; gap:.3rem }
   footer { font-size:.78rem }
+}
+@media (max-width:440px) {
+  #reviews table { font-size:.78rem }
+  #reviews th,#reviews td { padding:.36rem .2rem }
+  #record { gap:.4rem .6rem }
 }

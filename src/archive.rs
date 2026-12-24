@@ -30,7 +30,7 @@ mod queue;
 pub use queue::import_queue;
 #[path = "review.rs"]
 mod review;
-pub use review::{open_pair, record};
+pub use review::{export_recipe, open_pair, open_review, record, reviews};
 
 pub(crate) fn valid_id(id: &str) -> bool {
     id.len() == 64
@@ -377,7 +377,7 @@ fn inspect(
         }
         if full {
             if name.ends_with(".json") {
-                review::read_settings(file, item)?;
+                review::read_settings(file, &tape, item)?;
             } else if transfer(file, None)?.1 != sha {
                 return Err("Tape member digest mismatch".into());
             }

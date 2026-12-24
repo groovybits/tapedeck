@@ -29,6 +29,8 @@ TapeDeck checks the original part before each upload. When a recording has chang
 
 ## 0.7.0 · Reproduce an experiment
 
+In development, the local viewer compares two saved previews for a variant. Reopen either by ID or export a queue recipe for another run. Next connect the full measurement history to the player and the encoder controls.
+
 Keep a versioned history of results per tape and variant. Record the source identity, settings, window and software version with scores, unpaired ranges, audio, transport readings, ratings and notes. Show which checks were skipped. Reopen results without repeating analysis. Save a new revision when the settings change.
 
 ## 0.8.0 · Broadcast and streaming exchange

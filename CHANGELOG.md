@@ -1,5 +1,12 @@
 # TapeDeck changes
 
+## In development · Compare and repeat saved work
+
+* Keep full-file VMAF results with the exact pair of recordings, even if you skipped the preview. Compare scored counts and mean scores separately from preview coverage.
+* Pick two reviews of the same encode in the local viewer. Compare sample coverage, time windows and capture warnings side by side.
+* List saved measurements with `tapedeck reviews` and open a specific one with `--review` from a later tape revision.
+* Use `tapedeck recipe` to export the checked master and one or all saved queue settings for another run.
+
 ## 0.6.0 · Resume interrupted backups
 
 * Check each part against the verified recording before uploading it. If a local edit changes a part during transfer, TapeDeck stops before that part can block a later retry.

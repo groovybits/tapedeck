@@ -3,8 +3,9 @@ all:
 	cargo build --locked
 wasm:
 	sh scripts/build-wasm.sh
-test:
+test: all
 	cargo test --locked
+	python3 -IB scripts/test-history.py
 	node web/check-wasm.cjs
 	sh scripts/test-minio.sh
 browser: all

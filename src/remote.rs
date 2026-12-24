@@ -477,6 +477,63 @@ mod tests {
     }
 
     #[test]
+    fn restore_rechecks_vmaf_against_the_archived_variant() -> Result<()> {
+        use serde_json::json;
+        run(async {
+            let store = InMemory::new();
+            let tmp = tempfile::tempdir()?;
+            let local = tmp.path().join("source");
+            let restored = tmp.path().join("restored");
+            let pair = tmp.path().join("pair");
+            let [a, b, c] = ["a.mp4", "b.mp4", "c.mp4"].map(|s| tmp.path().join(s));
+            fs::write(&a, b"master")?;
+            fs::write(&b, b"first")?;
+            fs::write(&c, b"other")?;
+            let original = archive::ingest(&local, "Test", &a, &[b, c])?;
+            let parent = original["id"].as_str().unwrap();
+            archive::open_pair(&local, parent, "VB01", &pair)?;
+            let mut doc: Value = serde_json::from_slice(&fs::read(pair.join("Tape.json"))?)?;
+            doc["settings"]["preview"] = json!({"timesUs":[[1],[2]],"pairs":[],
+                "skipped":[false,false],"partial":[false,false],"truncated":[false,false],"seek":false});
+            doc["settings"]["vmaf"] = json!({
+                "schema":"videobench.vmaf.v1","scope":"full-files",
+                "engine":"videobench-web-vmaf/2","version":"3.2.1","player":"0.5.10",
+                "source_sha256":[original["master"]["sha256"], original["variants"][0]["sha256"]],
+                "models":{"neg":"vmaf_v0.6.1neg","v1":"vmaf_v1.0.16_3d0h","legacy":"vmaf_v0.6.1"},
+                "mean_milli":{"neg":91734,"v1":94600,"legacy":95010},"counts":[48,47],
+                "scored":46,"target":[640,360],"signal":"bt709","assumed709":[false,false],
+                "kernel":"bicubic","format":"yuv420p"
+            });
+            fs::write(pair.join("Tape.json"), serde_json::to_vec(&doc)?)?;
+            let mut saved = archive::record(&local, parent, "VB01", &pair)?;
+            let id = saved["id"].as_str().unwrap();
+            let base = location("tests", id)?;
+            upload(&store, &local, id, &base).await?;
+            download(&store, &restored, id, &base).await?;
+            assert_eq!(archive::verify(&restored, id)?, saved);
+
+            // All object digests match, but the review now claims a different encode.
+            saved.as_object_mut().unwrap().remove("id");
+            saved["experiment"]["history"][0]["variant"] = json!("VB02");
+            let raw = serde_json::to_vec(&saved)?;
+            let forged = format!("{:x}", Sha256::digest(&raw));
+            let other = location("tests", &forged)?;
+            for (_, sha, _) in members(&saved) {
+                store
+                    .copy(&part(&base, sha, 0), &part(&other, sha, 0))
+                    .await?;
+            }
+            store.put(&other.child("tape.json"), raw.into()).await?;
+            let err = download(&store, &restored, &forged, &other)
+                .await
+                .unwrap_err();
+            assert_eq!(err.to_string(), "Invalid measured comparison");
+            assert_eq!(fs::read_dir(restored)?.count(), 1);
+            Ok(())
+        })
+    }
+
+    #[test]
     fn conflict_truncation_and_forged_paths_never_publish() -> Result<()> {
         run(async {
             let store = InMemory::new();

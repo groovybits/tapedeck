@@ -78,9 +78,48 @@ tapedeck open ./library "$REVISION" VB02 ./reopened
 
 Open `reopened` in VideoBench. The two clips, actual start times, comparison length and measured sample map travel together. Opening another variant uses its own most recent review or the original cues. A new comparison computes fresh results. The original ID continues to open the previous version.
 
-A review records numeric preview measurements, including unpaired timestamps and capture warnings. VMAF files, rendered pictures, audio samples, raw job logs and private paths stay outside the review. The current pair reader accepts MP4, MOV and WebM. TapeDeck can still archive and play compatible TS or MKV inputs. Each revision is self-contained. Allow storage for another copy of the tape and use a new output folder outside the library.
+A review records numeric preview measurements, including unpaired timestamps and capture warnings. If you also run [full-file VMAF](docs/reviews.md#full-file-vmaf) on the same two local recordings before saving, the review keeps the model means, tool versions and scoring conditions. Preview cues change the preview only. Raw VMAF reports, rendered pictures, audio samples, job logs and private paths stay outside the review. The current pair reader accepts MP4, MOV and WebM. TapeDeck can still archive and play compatible TS or MKV inputs. Each revision is self-contained. Allow storage for another copy of the tape and use a new output folder outside the library.
 
-See [the file format and recovery checks](docs/reviews.md) for what the receipt proves.
+In browser VideoBench, load the original A and B files, choose **Compare clips** and run **VMAF** if you want a full-file measurement. When both finish, open **TapeDeck**, then choose **Save tape** or **Save active only**. On a row marked **Saved VMAF**, choose **Tape.json ↓**. In a new folder, keep that file with copies of the originals named as shown by the browser, such as `A.mov` and `B.mp4`. Use this folder as `MEASURED` in the record command above. Keep the downloaded JSON private. It contains file fingerprints, preview times and scores. Clearing browser storage or closing a private session can remove the shelf copy.
+
+### Compare saved reviews
+
+Open the newest tape, choose an encode in **B** and expand the recipe under the player. **Selected review** and **Compare with** show two measurements side by side. Check the start times, sample counts and capture warnings before comparing the pair counts. Different windows or skipped samples can change coverage without a change in picture quality. Switching to A keeps both selections.
+
+To reopen an earlier review in VideoBench, copy its export command from the viewer. Replace `LIBRARY` with your private library path and give the export a fresh folder. From the terminal, set `REVIEW` to the full `review_id` from the first command, then run the second.
+
+```sh
+tapedeck reviews ./library "$REVISION" VB02
+tapedeck open ./library "$REVISION" VB02 ./earlier --review "$REVIEW"
+```
+
+Each review ID belongs to one measurement of one encode. A parent ID identifies an earlier tape. Omitting `--review` opens the latest result for that encode. An unknown, damaged or unrelated selection stops the export. See [the file format and recovery checks](docs/reviews.md) for what the receipt proves.
+
+### Rerun a recipe
+
+For a tape imported from the VideoBench queue, export the verified master and the settings for one encode. Omit `--variant VB02` to export the whole sweep. TapeDeck creates a new private folder. Choose a different folder for each run.
+
+```sh
+tapedeck recipe ./library "$REVISION" ./repeat --variant VB02
+```
+
+The viewer offers the same export command for the selected recipe. The export contains `master.mp4`, `sweep.json` and `Source.json`. A single selection becomes VB01 in the next run. The source receipt links it to the original VB02 and records both sweep digests. You still need to start the encode explicitly.
+
+For a trusted, self-contained master, use a local VideoBench checkout at `$BENCH`. With FrameAlign, FFmpeg and FFprobe on your path, run the [standalone experiment](https://github.com/groovybits/videobench/blob/main/EXPERIMENTS.md).
+
+```sh
+python3 -IB "$BENCH/tools/framealign-lab" --config ./repeat/sweep.json --out ./new-results ./repeat/master.mp4
+```
+
+Or use a fresh [worker queue](https://github.com/groovybits/videobench/blob/main/tools/VARIANT-QUEUE.md).
+
+```sh
+python3 -IB "$BENCH/tools/variant-queue.py" init ./new-queue ./repeat/master.mp4 ./repeat/sweep.json
+python3 -IB "$BENCH/tools/variant-queue.py" worker ./new-queue --name repeat
+python3 -IB "$BENCH/tools/variant-queue.py" status ./new-queue --verify
+```
+
+Keep the source receipt with your new results. A rerun uses the original excerpt and settings. Encoder versions can affect the output. Reimport a completed queue as a new experiment and measure it separately. Manually added tapes have no queue recipe.
 
 ## Use a container
 

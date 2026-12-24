@@ -6,6 +6,10 @@ A tape ID identifies an immutable manifest. Its SHA-256 covers the title, origin
 
 [Import the complete batch](../README.md#bring-in-a-videobench-experiment) using the separately retained export pin. Each track has an ID in source order, size and SHA-256. The queue also carries the original sweep, master offset and duration. Where supplied, track receipts retain the codec, dimensions, picture count, worker manifest digest, elapsed milliseconds and number of attempts. TapeDeck accepts the declarative fields in a VideoBench sweep. It never executes settings or follows a manifest-provided path. Older tapes without recipes reopen with their existing cues. Manually added tapes have no encoder recipe.
 
+## Browser transport selections
+
+VideoBench can save a selected program and video PID on its private browser shelf. A saved video-only selection contains the isolated picture stream. It cannot reproduce the full multiplex. Keep the original recording in the native library for later transport analysis. Portable review folders still require MP4, MOV or WebM.
+
 ## What opens in VideoBench
 
 The [open command](../README.md#reopen-a-measured-comparison) creates a new private folder atomically. It writes four regular files. Choose a location with enough free space for the master and selected rendition. Keep the entire folder together.
@@ -14,17 +18,35 @@ The [open command](../README.md#reopen-a-measured-comparison) creates a new priv
 | --- | --- |
 | `A.mp4` | Verified master, including any material before the encoded excerpt |
 | `B.mp4` | Verified selected encode |
-| `Tape.json` | VideoBench A/B manifest, deck SHA-256 and sizes, start milliseconds, optional length and latest recorded preview for this track |
-| `Review.json` | `ensomnia.review.v1` receipt with the source tape ID, selected variant ID, SHA-256 of the exact Tape.json bytes, recipe, all track readbacks and review history |
+| `Tape.json` | VideoBench A/B manifest, deck SHA-256 and sizes, start milliseconds, optional length, selected preview and any full-file VMAF results for this track |
+| `Review.json` | `ensomnia.review.v2` receipt with the source tape ID, selected variant ID, selected review ID when present, SHA-256 of the exact Tape.json bytes, recipe, all track readbacks and review history |
 
 The actual extensions follow the library files. The supported set is MP4, MOV and WebM. The browser pair reader has a 256 MiB limit per recording. The manifest uses the existing VideoBench `groovy-tape/1` interchange format. No background service or upload is needed.
 
+## Which review opens
+
+`tapedeck reviews` lists one variant’s saved results in recording order. The read-only viewer requests the same summaries when you expand that track. This avoids loading every report when opening the library. A summary gives the sample totals, cue times, length and capture warnings. The loopback endpoint omits raw pair arrays and private paths. The viewer hides the export command if verification fails. A null summary means the selected report could not be verified. Run `tapedeck verify` before relying on that library.
+
+`review_id` identifies a recording event. It binds the parent tape ID, position in history, variant, master and encode digests and saved report digest. Two successive saves of the same readings have distinct IDs. IDs stay stable when a later revision is restored into a new library. Selection uses the entire ID and checks the requested tape and track. A review with zero pairs remains a measurement. The selected ID appears in both the hashed `Tape.json` and the v2 receipt. The two values must agree, even if two reviews have the same pair count. `selected_review_id` is null only for a pair with no recorded review. Earlier v1 exports used the most recent review of the chosen variant.
+
+[Export a recipe](../README.md#rerun-a-recipe) to reproduce settings without carrying earlier measurements into the next run. `Source.json` records the original tape ID, master digest, original sweep digest, exported sweep digest and the mapping from each output to the source variant and its digest. Rewriting JSON or choosing a subset can change the sweep digest. The exporter verifies the copied master and checks the archived recipe structure. It never launches a worker or executes instructions from the tape.
+
 ## Which evidence survives
 
-Record takes a saved, measured A/B folder. It rehashes both clips and compares their lengths and hashes against the selected library members. It keeps only the validated settings and numeric preview. It rejects inconsistent deck order, a different recording, invalid sample indices or a missing preview. It retains both ordered arrays of microsecond timestamps and the index pairs into those arrays. A timestamp absent from a pair stays unpaired. This alone cannot tell whether a picture was lost on the network. The seek, skipped, partial and truncated flags remain part of the record. A two-rate experiment, if present, retains its selected pair, rates, distance and measured error.
+`tapedeck record` takes a saved, measured A/B folder. It rehashes both clips and compares their lengths and hashes against the selected library members. It rejects inconsistent deck order, a different recording, invalid sample indices or a missing preview. It retains both ordered arrays of microsecond timestamps and the index pairs into those arrays. A timestamp absent from a pair stays unpaired. This alone cannot tell whether a picture was lost on the network. The seek, skipped, partial and truncated flags remain part of the record. A two-rate experiment, if present, retains its selected pair, rates, distance and measured error.
 
 The new revision includes the complete recordings, previous reviews, new review and parent ID. Select the new ID to reopen the latest result. Each variant retains a separate last review. The prior revision is unchanged. A revision supports up to 64 reviews, each with up to 16,000 samples per side and 16,000 ordered pairs. The A/B manifest is limited to 4 MiB. The library index and exchange receipt each fit within 64 KiB.
 
 The read-only local viewer shows summary counts and recipe details. It never serves the numeric report files through the media endpoint. Run `tapedeck verify` for full integrity checks and [save a private copy](native-storage.md) to keep a revision off the local disk. A remote save of one revision includes its declared reports and recording bytes. Keep separate backups of any previous revision IDs you plan to reopen independently.
+
+## Full-file VMAF
+
+A measured VideoBench pair can include `settings.vmaf` with schema `videobench.vmaf.v1`. Save a completed VMAF result directly, or include a preview with samples from both decks. The viewer distinguishes **Preview not run** from an actual preview with zero matches. A pair-specific experiment still requires its preview. The offline run covers the complete A and B files, including any master material outside the preview cues. For example, a two-second preview can accompany a much longer offline measurement. Its frame counts and scores say nothing about preview coverage or the timestamp of a particular picture.
+
+The viewer shows the full-file frame counts, scored frame count, target size, signal and mean scores for NEG, v1 and legacy. Each mean is stored as an integer in thousandths and covers only scored frames. Check which sides assumed BT.709. **HLG code values are diagnostic only. They cannot predict HDR viewing quality.** A dash means that review has no saved value. Older reviews keep their existing preview and omit this section when neither column has scores.
+
+An `identity` kernel means the Mac command-line tool scored the files without scaling. TapeDeck accepts this only for `videobench-mac-vmaf/2` at 1920 × 1080 in `yuv420p`, with at most 64 frames per file. Both inputs must declare BT.709 explicitly.
+
+TapeDeck checks the two ordered source digests against the master and selected variant at record, read, verification and restore. An optional non-null `review_id` must belong to that track on this tape. Only complete file decks qualify. A queue, a live input, a proxy or a selected transport-stream program cannot carry the measurement. Omit `vmaf` when absent. Explicit null, unexpected fields and mismatched media fail validation. The local summary omits VMAF source digests, model identifiers and software versions. The archived summary retains the exact models, versions, pixel format and scaling kernel. Individual VMAF picture rows and graphs are outside this summary. TapeDeck checks the saved evidence without running a decoder or recomputing scores.
 
 [Reproduce the integration test](../CONTRIBUTING.md#check-the-videobench-exchange)

@@ -82,9 +82,45 @@
       <p id="hint">Switch with A or B to review by playback time. Use VideoBench for frame alignment.</p>
       <details id="experiment" hidden>
         <summary id="summary"></summary>
+        <p id="review-status" role="status" hidden></p>
+        <button id="retry-reviews" hidden>Retry loading reviews</button>
+        <section id="reviews" aria-label="Saved reviews" hidden>
+          <div id="review-pickers">
+            <label>Selected review<select id="review"></select></label>
+            <label>Compare with<select id="compare"></select></label>
+          </div>
+          <div aria-live="polite">
+            <table aria-label="Recorded samples and capture settings">
+              <thead>
+                <tr>
+                  <th scope="col">Capture</th>
+                  <th scope="col" id="chosen-label"></th>
+                  <th scope="col" id="other-label"></th>
+                </tr>
+              </thead>
+              <tbody id="evidence"></tbody>
+            </table>
+          </div>
+          <p>Pair counts describe sample coverage. They don’t measure picture quality.</p>
+        </section>
         <dl id="record"></dl>
-        <p>Export this pair to a new folder, then open it in VideoBench. Replace LIBRARY with your library path.</p>
-        <code id="open-pair"></code>
+        <div id="export-pair" hidden>
+          <div class="command">
+            <p id="export-hint"></p>
+            <button id="copy-pair" aria-label="Copy VideoBench export command">Copy</button>
+          </div>
+          <code id="open-pair"></code>
+          <p id="pair-status" role="status"></p>
+        </div>
+        <div id="replay" hidden>
+          <div class="command">
+            <p>Export the master and this variant’s sweep.json. Omit <span id="replay-option"></span> for the full sweep.</p>
+            <button id="copy-recipe" aria-label="Copy recipe command">Copy</button>
+          </div>
+          <code id="replay-command"></code>
+          <p id="recipe-status" role="status"></p>
+        </div>
+        <p id="export-guide" hidden>Replace LIBRARY with your library path. Use a new folder for each export.</p>
       </details>
       <div class="metadata">
         <a id="file" download dir="auto"></a>

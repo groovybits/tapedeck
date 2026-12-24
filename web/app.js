@@ -134,20 +134,206 @@ function load(file, keepTime = true) {
   });
 }
 
-// Keep the evidence tied to the B selector while the user flips to A.
+// Fetch only the open variant's review details. The immutable tape ID and B
+// track stay the same while flipping to A, including both review selections.
+let activeReview;
+
+function reviewStatus(message = '') {
+  $('review-status').hidden = !message;
+  $('review-status').textContent = message;
+}
+
+async function copyCommand(code, status) {
+  const command = code.textContent;
+  if (!command) return;
+  status.textContent = '';
+  try {
+    await navigator.clipboard.writeText(command);
+    if (code.textContent === command) status.textContent = 'Copied';
+  } catch {
+    if (code.textContent !== command) return;
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    status.textContent = 'Command selected. Use Copy on your device.';
+  }
+}
+
+function exportPair(context, review, number) {
+  const {tapeId, track, past} = context;
+  const available = !past.length || !!review?.summary;
+  $('export-pair').hidden = !available;
+  $('export-guide').hidden = !available && $('replay').hidden;
+  $('pair-status').textContent = '';
+  $('open-pair').textContent = '';
+  $('export-hint').textContent = '';
+  if (!available) return;
+  const prior = review && number < past.length;
+  const folder = 'review-' + track.id + (prior ? '-r' + number + '-' + review.review_id.slice(0,12) : '');
+  const target = review ? 'review ' + number : 'this pair';
+  $('export-hint').textContent = 'Export ' + target + ', then open the folder in VideoBench.';
+  $('open-pair').textContent = 'tapedeck open LIBRARY ' + tapeId + ' ' + track.id + ' ' + folder +
+    (review ? ' --review ' + review.review_id : '');
+}
+
+function flags(summary) {
+  if (!summary.samples) return 'Preview not run';
+  const notes = [];
+  for (const flag of ['skipped','partial','truncated']) {
+    const sides = ['A','B'].filter((_,i) => summary[flag][i]);
+    if (sides.length) notes.push(sides.join('/') + ' ' + flag);
+  }
+  if (summary.seek) notes.push('Seek used');
+  return notes.join(' · ') || 'None';
+}
+
+function reviewTable(reviews, selected, compare) {
+  const columns = [reviews[selected], reviews[compare]].filter(Boolean);
+  $('chosen-label').textContent = 'Review ' + (selected + 1);
+  $('other-label').hidden = columns.length < 2;
+  $('other-label').textContent = columns.length > 1 ? 'Review ' + (compare + 1) : '';
+  $('evidence').replaceChildren();
+  function row(label, value) {
+    const tr = $('evidence').insertRow();
+    const th = document.createElement('th');
+    th.scope = 'row';
+    th.textContent = label;
+    tr.append(th);
+    for (const review of columns) {
+      const cell = tr.insertCell();
+      cell.textContent = review.summary ? value(review.summary, review) : '—';
+    }
+    return tr;
+  }
+  const seconds = ms => (ms / 1000).toFixed(3) + ' s';
+  row('Preview pairs', (s,review) => s.samples ? review.pairs : '—');
+  row('Samples A', s => s.samples?.[0] ?? '—');
+  row('Samples B', s => s.samples?.[1] ?? '—');
+  row('Cue A', s => seconds(s.start_ms[0]));
+  row('Cue B', s => seconds(s.start_ms[1]));
+  row('Length', s => s.length_ms == null ? 'To end' : seconds(s.length_ms));
+  const warnings = row('Flags', flags);
+  columns.forEach((review,i) => {
+    const cell = warnings.cells[i+1];
+    if (!review.summary) cell.textContent = 'Unavailable';
+    if (cell.textContent !== 'None') cell.className = 'warning';
+  });
+  if (columns.some(r => r.summary?.vmaf)) {
+    const offline = (label, value) => row(label, s => s.vmaf ? value(s.vmaf) : '—');
+    offline('Offline VMAF', v => 'Full files · ' + v.target.join(' × '));
+    offline('Signal', v => {
+      if (v.signal === 'hlg-code-values') return 'HLG code values · diagnostic only';
+      const assumed = ['A','B'].filter((_,i) => v.assumed709[i]);
+      return 'BT.709' + (assumed.length ? ' · assumed for ' + assumed.join('/') : '');
+    });
+    offline('Frames A / B', v => v.counts.join(' / '));
+    offline('Scored frames', v => v.scored);
+    for (const [key,label] of [['neg','NEG'],['v1','v1'],['legacy','legacy']]) {
+      offline('VMAF ' + label, v => (v.mean_milli[key] / 1000).toFixed(3));
+    }
+  }
+}
+
+function reviewLabel({label,past}, index, summary) {
+  if (!past.length) return label + ' · No review yet';
+  const count = past[index].pairs;
+  const pairs = summary === undefined ? 'Loading review…' : !summary ? 'Unavailable' :
+    summary.samples ? count + (count === 1 ? ' saved pair' : ' saved pairs') : 'Full-file VMAF';
+  const position = index === past.length - 1 ? 'Latest' : 'Review ' + (index + 1);
+  return label + ' · ' + pairs + (past.length > 1 ? ' · ' + position + ' of ' + past.length : '');
+}
+
+function installReviews(context, reviews) {
+  const latest = reviews.length - 1;
+  let selected = latest, compare = latest - 1;
+  $('review-pickers').hidden = !latest;
+  for (const id of ['review','compare']) {
+    $(id).replaceChildren(...reviews.map((row,i) => {
+      const label = 'Review ' + (i+1) + (i === latest ? ' · Latest' : '') + (!row.summary ? ' · Unavailable' : '');
+      return new Option(label,row.review_id);
+    }).reverse());
+  }
+  function update() {
+    const review = reviews[selected];
+    $('review').value = review.review_id;
+    if (latest) $('compare').value = reviews[compare].review_id;
+    reviewStatus(review.summary ? '' : 'The selected review could not be verified. Export is unavailable.');
+    $('summary').textContent = reviewLabel(context, selected, review.summary ?? null);
+    reviewTable(reviews, selected, compare);
+    exportPair(context, review, selected + 1);
+  }
+  // Choosing the other side swaps columns instead of comparing a review to itself.
+  $('review').onchange = () => {
+    const next = latest - $('review').selectedIndex;
+    if (next === compare) compare = selected;
+    selected = next;
+    update();
+  };
+  $('compare').onchange = () => {
+    const next = latest - $('compare').selectedIndex;
+    if (next === selected) selected = compare;
+    compare = next;
+    update();
+  };
+  update();
+  $('reviews').hidden = false;
+}
+
+async function loadReviews() {
+  const context = activeReview;
+  if (!context?.past.length || context.request || !$('experiment').open) return;
+  const {tapeId, track, past} = context;
+  context.request = new AbortController();
+  $('retry-reviews').hidden = true;
+  reviewStatus('Loading saved reviews…');
+  try {
+    const response = await fetch('/api/reviews/' + tapeId + '/' + track.id,
+      {cache:'no-store', signal:context.request.signal});
+    if (!response.ok) throw Error();
+    const reviews = await response.json();
+    if (context !== activeReview) return;
+    if (!Array.isArray(reviews) || reviews.length !== past.length ||
+        !reviews.every((r,i) => r.variant === track.id && r.parent === past[i].parent && r.pairs === past[i].pairs &&
+          typeof r.review_id === 'string' && /^[0-9a-f]{64}$/.test(r.review_id))) throw Error();
+    installReviews(context, reviews);
+  } catch {
+    if (context !== activeReview) return;
+    context.request = null;
+    reviewStatus('Cannot load saved reviews. Export is unavailable.');
+    $('retry-reviews').hidden = false;
+  }
+}
+
+function clearReviews() {
+  activeReview?.request?.abort();
+  activeReview = null;
+  $('reviews').hidden = $('retry-reviews').hidden = $('export-pair').hidden = $('replay').hidden = true;
+  $('export-guide').hidden = true;
+  $('pair-status').textContent = $('recipe-status').textContent = '';
+  $('replay-command').textContent = $('replay-option').textContent = '';
+  $('review').onchange = $('compare').onchange = null;
+  for (const id of ['summary','review','compare','evidence','chosen-label','other-label','record','export-hint','open-pair']) {
+    $(id).replaceChildren();
+  }
+  reviewStatus();
+}
+
 function showExperiment() {
   const i = $('variants').selectedIndex;
   const experiment = tape.experiment;
   const track = experiment?.tracks[i];
-  $('experiment').hidden = !track;
-  if (!track) return;
+  if (track && track === activeReview?.track) return;
+  clearReviews();
+  $('experiment').hidden = !track || !/^VB[0-9]+$/.test(track.id);
+  if ($('experiment').hidden) return;
   const recipe = experiment.recipe?.variants[i];
   const past = experiment.history.filter(e => e.variant === track.id);
-  const preview = past.at(-1);
   const rate = recipe && (recipe.crf != null ? 'CRF ' + recipe.crf : recipe.bitrate_kbps + ' kb/s');
-  $('summary').textContent = [track.id, rate, preview ? preview.pairs + ' saved pairs' : 'No review yet']
-    .filter(Boolean).join(' · ');
-  $('record').replaceChildren();
+  const label = [track.id, rate].filter(Boolean).join(' · ');
+  activeReview = {tapeId:tape.id, track, label, past};
+  $('summary').textContent = reviewLabel(activeReview, past.length - 1);
   function line(key, value) {
     const term = document.createElement('dt'), detail = document.createElement('dd');
     term.textContent = key;
@@ -155,6 +341,9 @@ function showExperiment() {
     $('record').append(term, detail);
   }
   if (recipe) {
+    $('replay').hidden = $('export-guide').hidden = false;
+    $('replay-option').textContent = '--variant ' + track.id;
+    $('replay-command').textContent = 'tapedeck recipe LIBRARY ' + tape.id + ' replay-' + track.id + ' --variant ' + track.id;
     line('Recipe', [recipe.codec || 'libx264', recipe.preset, rate, recipe.pixel_format || 'yuv420p',
       recipe.fps && recipe.fps + ' fps', recipe.max_gop && 'GOP ≤ ' + recipe.max_gop,
       recipe.max_b_frames != null && 'B ≤ ' + recipe.max_b_frames,
@@ -164,9 +353,9 @@ function showExperiment() {
     track.frames && track.frames + ' frames', track.elapsed_ms != null && track.elapsed_ms + ' ms',
     track.attempts && track.attempts + (track.attempts === 1 ? ' attempt' : ' attempts')].filter(Boolean);
   if (info.length) line('Worker', info.join(' · '));
-  if (past.length) line('Reviews', past.map(e => e.pairs + ' pairs').join(' → '));
   line('Tape ID', tape.id);
-  $('open-pair').textContent = 'tapedeck open LIBRARY ' + tape.id + ' ' + track.id + ' review-' + track.id;
+  if (past.length) loadReviews();
+  else exportPair(activeReview);
 }
 
 function openTape(item) {
@@ -238,6 +427,7 @@ async function refresh() {
       video.removeAttribute('src');
       video.load();
       tape = source = pending = null;
+      clearReviews();
       $('status').textContent = 'Your tape library is empty';
       $('instructions').hidden = false;
     } else {
@@ -257,6 +447,9 @@ async function refresh() {
 }
 
 $('refresh').onclick = refresh;
+$('experiment').ontoggle = $('retry-reviews').onclick = loadReviews;
+$('copy-pair').onclick = () => copyCommand($('open-pair'), $('pair-status'));
+$('copy-recipe').onclick = () => copyCommand($('replay-command'), $('recipe-status'));
 $('search').oninput = render;
 $('master').onclick = () => load(tape.master);
 $('variants').onchange = $('variant').onclick = () => load(tape.variants[$('variants').selectedIndex]);

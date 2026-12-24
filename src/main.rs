@@ -9,7 +9,9 @@ tapedeck check-store PREFIX   (write and read a fixed test marker, no media)
 tapedeck backup LIBRARY ID PREFIX NEW_LIBRARY   (upload, restore and verify a new copy)
 tapedeck add LIBRARY TITLE MASTER [VARIANT ...]
 tapedeck import-queue LIBRARY TITLE EXPORT SHA256
-tapedeck open LIBRARY ID VARIANT OUTPUT
+tapedeck recipe LIBRARY ID OUTPUT [--variant VARIANT]
+tapedeck reviews LIBRARY ID VARIANT
+tapedeck open LIBRARY ID VARIANT OUTPUT [--review REVIEW_ID]
 tapedeck record LIBRARY ID VARIANT PAIR
 tapedeck list LIBRARY [QUERY]
 tapedeck verify LIBRARY ID
@@ -75,6 +77,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         )?,
         (Some("import-queue"), [title, export, pin]) => {
             archive::import_queue(root, &utf8(title)?, Path::new(export), &utf8(pin)?)?
+        }
+        (Some("recipe"), [id, output]) => {
+            archive::export_recipe(root, &utf8(id)?, Path::new(output), None)?
+        }
+        (Some("recipe"), [id, output, flag, variant]) if flag == "--variant" => {
+            archive::export_recipe(root, &utf8(id)?, Path::new(output), Some(&utf8(variant)?))?
+        }
+        (Some("reviews"), [id, variant]) => archive::reviews(root, &utf8(id)?, &utf8(variant)?)?,
+        (Some("open"), [id, variant, output, flag, review]) if flag == "--review" => {
+            archive::open_review(
+                root,
+                &utf8(id)?,
+                &utf8(variant)?,
+                Path::new(output),
+                Some(&utf8(review)?),
+            )?
         }
         (Some("open"), [id, variant, output]) => {
             archive::open_pair(root, &utf8(id)?, &utf8(variant)?, Path::new(output))?

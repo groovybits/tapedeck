@@ -69,6 +69,14 @@ pub fn import_queue(root: &Path, title: &str, export: &Path, pin: &str) -> Resul
     let items = queue["variants"]
         .as_array()
         .ok_or("Missing queue variants")?;
+    // A queue describes encodes. Only a measured A/B pair can carry VMAF.
+    if [&queue, &queue["source"]]
+        .into_iter()
+        .chain(items)
+        .any(|entry| entry.get("vmaf").is_some() || entry["settings"].get("vmaf").is_some())
+    {
+        return Err("Queue metadata cannot include VMAF evidence".into());
+    }
     let sweep_pin = queue["sweep_sha256"]
         .as_str()
         .ok_or("Missing sweep digest")?;
@@ -178,6 +186,66 @@ mod tests {
     }
 
     #[test]
+    fn export_preserves_recipe_mapping_and_checks_master() -> Result<()> {
+        let tmp = tempdir()?;
+        let root = tmp.path().join("library");
+        let export = tmp.path().join("export");
+        let queue = fixture(&export)?;
+        let pin = metadata(&export.join("Queue.json"), &queue)?;
+        let tape = import_queue(&root, "Example", &export, &pin)?;
+        let id = tape["id"].as_str().unwrap();
+        let selected = tmp.path().join("selected");
+        let sweep = |out: &Path| -> Result<Value> {
+            Ok(serde_json::from_slice(&fs::read(out.join("sweep.json"))?)?)
+        };
+        assert!(export_recipe(&root, id, &selected, Some("VB03")).is_err());
+        assert!(!selected.exists());
+        let detail = export_recipe(&root, id, &selected, Some("VB02"))?;
+        assert_eq!(
+            sweep(&selected)?["variants"],
+            json!([{"preset":"fast","crf":24}])
+        );
+        assert_eq!(sweep(&selected)?["start_seconds"], 7);
+        assert_eq!(detail["outputs"][0]["source_variant"], "VB02");
+        assert_eq!(detail["outputs"][0]["output"], "VB01");
+        assert_eq!(
+            detail["outputs"][0]["source_sha256"],
+            tape["variants"][1]["sha256"]
+        );
+        assert_eq!(detail["master_sha256"], tape["master"]["sha256"]);
+        assert_eq!(
+            detail["sweep_sha256"],
+            format!(
+                "{:x}",
+                Sha256::digest(fs::read(selected.join("sweep.json"))?)
+            )
+        );
+        assert_eq!(
+            detail,
+            serde_json::from_slice::<Value>(&fs::read(selected.join("Source.json"))?)?
+        );
+        assert!(export_recipe(&root, id, &selected, None).is_err());
+        assert_eq!(sweep(&selected)?["variants"].as_array().unwrap().len(), 1);
+        let full = tmp.path().join("full");
+        export_recipe(&root, id, &full, None)?;
+        assert_eq!(sweep(&full)?, tape["experiment"]["recipe"]);
+        assert_eq!(
+            fs::read(full.join("master.mp4"))?,
+            fs::read(export.join("A.mp4"))?
+        );
+        let bad = tmp.path().join("bad");
+        let plain = ingest(&root, "Unmeasured", &export.join("A.mp4"), &[])?;
+        assert!(export_recipe(&root, plain["id"].as_str().unwrap(), &bad, None).is_err());
+        let path = root.join(id).join("master.mp4");
+        let mut bytes = fs::read(&path)?;
+        bytes[0] ^= 1;
+        fs::write(path, bytes)?;
+        assert!(export_recipe(&root, id, &bad, None).is_err());
+        assert!(!bad.exists());
+        Ok(())
+    }
+
+    #[test]
     fn bad_pin_order_or_damaged_variant_never_publishes() -> Result<()> {
         let tmp = tempdir()?;
         let root = tmp.path().join("library");
@@ -191,6 +259,13 @@ mod tests {
             Ok(())
         };
         rejected(&"0".repeat(64))?;
+        let mut misplaced = queue.clone();
+        misplaced["settings"] = json!({"vmaf":null});
+        rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
+        let mut misplaced = queue.clone();
+        misplaced["variants"][0]["vmaf"] = json!({});
+        rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
+        assert_eq!(metadata(&export.join("Queue.json"), &queue)?, pin);
         fs::write(export.join("VB02.mp4"), b"damage")?; // same byte count
         rejected(&pin)?;
         fs::write(export.join("VB02.mp4"), b"cut")?;

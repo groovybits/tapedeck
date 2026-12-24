@@ -81,6 +81,19 @@ async fn catalog(State(root): State<PathBuf>) -> Result<Json<serde_json::Value>,
         .ok_or(StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+// Read only the chosen track on demand. Library browsing never needs every
+// numeric report. No endpoint exposes a raw review file or accepts a path.
+async fn reviews(
+    State(root): State<PathBuf>,
+    Path((id, variant)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    task::spawn_blocking(move || archive::reviews(&root, &id, &variant).ok())
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
 // Convert one HTTP byte range to an exclusive interval. Fetching several
 // ranges in one request is intentionally unsupported.
 fn range(bytes: &str, len: u64) -> Option<std::ops::Range<u64>> {
@@ -209,6 +222,7 @@ pub async fn serve(root: PathBuf, port: u16) -> io::Result<()> {
             }),
         )
         .route("/api/tapes", get(catalog))
+        .route("/api/reviews/{id}/{variant}", get(reviews))
         .route("/media/{id}/{name}", get(media))
         .with_state(root)
         .layer(middleware::from_fn_with_state(host.clone(), guard));
