@@ -1,9 +1,13 @@
+use serde_json::{json, Value};
 use std::{
     env,
     path::{Path, PathBuf},
 };
 use tapedeck::{archive, catalog, remote, server};
-const USAGE: &str = "tapedeck add LIBRARY TITLE MASTER [VARIANT ...]
+const USAGE: &str = "tapedeck setup NEW_LIBRARY
+tapedeck check-store PREFIX   (write and read a fixed test marker, no media)
+tapedeck backup LIBRARY ID PREFIX NEW_LIBRARY   (upload, restore and verify a new copy)
+tapedeck add LIBRARY TITLE MASTER [VARIANT ...]
 tapedeck import-queue LIBRARY TITLE EXPORT SHA256
 tapedeck open LIBRARY ID VARIANT OUTPUT
 tapedeck record LIBRARY ID VARIANT PAIR
@@ -12,6 +16,29 @@ tapedeck verify LIBRARY ID
 tapedeck save LIBRARY ID PREFIX
 tapedeck restore LIBRARY ID PREFIX
 tapedeck serve LIBRARY [PORT]";
+fn backup(
+    root: &Path,
+    id: &str,
+    prefix: &str,
+    copy: &Path,
+) -> Result<Value, Box<dyn std::error::Error>> {
+    let tape = remote::backup(root, id, prefix, copy)?;
+    let reviews = tape["experiment"]["history"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let next = if reviews.is_empty() {
+        "No measured reviews were saved in this revision. Use tapedeck record on a measured pair and back up its new ID."
+    } else {
+        "Use tapedeck open with this ID and the reviewed variant to inspect the restored measurements."
+    };
+    Ok(
+        json!({"verified":true, "id":id, "prefix":prefix, "library":root.to_string_lossy(), "restored":copy.to_string_lossy(),
+        "variants":tape["variants"].as_array().map(Vec::len), "reviews":reviews.len(),
+        "last_variant":reviews.last().map(|v| &v["variant"]), "next":next}),
+    )
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--version" {
@@ -26,8 +53,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Err(USAGE.into());
     };
     let root = Path::new(root);
-    let utf8 = |s: &std::ffi::OsString| s.clone().into_string().map_err(|_| "Expected UTF-8 text");
+    let utf8 = |s: &std::ffi::OsStr| s.to_str().map(str::to_owned).ok_or("Expected UTF-8 text");
     let out = match (command.to_str(), rest) {
+        (Some("setup"), []) => {
+            archive::setup(root)?;
+            json!({"library":root.to_string_lossy(),"next":"Use tapedeck add for recordings or import-queue for a completed experiment. Keep the tape ID."})
+        }
+        (Some("check-store"), []) => {
+            let prefix = utf8(root.as_os_str())?;
+            remote::check_store(&prefix)?;
+            json!({"prefix":prefix,"marker_verified":true,"next":"Use tapedeck backup with the latest tape ID and a new restore folder. No media was sent during this check."})
+        }
+        (Some("backup"), [id, prefix, copy]) => {
+            backup(root, &utf8(id)?, &utf8(prefix)?, Path::new(copy))?
+        }
         (Some("add"), [title, master, variants @ ..]) => archive::ingest(
             root,
             &utf8(title)?,

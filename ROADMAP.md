@@ -21,4 +21,10 @@ Recheck the saved frame and gap positions against the fixed practical comparison
 
 ## 0.5 · Public readiness
 
-Verify installation, backup, restore and upgrades on a clean library and an existing one. Document access and recovery before distributing the suite.
+Use the [native storage guide](docs/native-storage.md) to create a library, check the storage connection and restore the measured revision into a new location. Reopen the master, variants and saved review after a worker restart. Browser saves remain local to the profile unless explicitly exported.
+
+## After 0.5.0 · Results and playout
+
+Keep a versioned history of results per tape and variant. Record the source identity, settings, window and software version with scores, unpaired ranges, audio, transport readings, ratings and notes. Show which checks were skipped. Reopen results without repeating analysis. Save a new revision when the settings change.
+
+Use the same tape IDs to rehearse a station schedule. Include timed starts, pre-rolls, commercial breaks, IDs, slates, live holds, return cues, a fallback for missing media and a record of what actually played. Check a recording of the rehearsal against the schedule before enabling live output.

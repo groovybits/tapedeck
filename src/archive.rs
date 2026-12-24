@@ -111,6 +111,19 @@ pub(crate) fn directory(path: &Path, create: bool) -> Result<File> {
     Ok(dir)
 }
 
+/// Reserve a private, empty library in an existing directory. Never adopt a
+/// pre-existing path or follow a symlink, even for the last component.
+pub fn setup(root: &Path) -> Result<()> {
+    let name = root.file_name().ok_or("Choose a new library folder")?;
+    let parent = directory(root.parent().ok_or("Choose a parent directory")?, false)
+        .map_err(|_| "Choose an existing parent folder without links or ..")?;
+    mkdir(&parent, name).map_err(|err| match err.kind() {
+        io::ErrorKind::AlreadyExists => "That path already exists. Choose a fresh folder.",
+        _ => "Cannot create the library. Check the parent folder permissions.",
+    })?;
+    Ok(())
+}
+
 fn transfer(mut file: File, mut destination: Option<File>) -> Result<(u64, String)> {
     let before = file.metadata()?;
     if before.len() == 0 {
@@ -416,6 +429,21 @@ mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
     use tempfile::tempdir;
+
+    #[test]
+    fn setup_only_creates_a_private_new_directory() -> Result<()> {
+        let tmp = tempdir()?;
+        let root = tmp.path().join("library");
+        setup(&root)?;
+        assert_eq!(fs::metadata(&root)?.mode() & 0o077, 0);
+        assert_eq!(catalog(&root)?, json!([]));
+        assert!(setup(&root).is_err());
+        symlink(&root, tmp.path().join("shortcut"))?;
+        assert!(setup(&tmp.path().join("shortcut/inside")).is_err());
+        assert!(setup(&root.join("../other")).is_err());
+        assert_eq!(fs::read_dir(root)?.count(), 0);
+        Ok(())
+    }
 
     #[test]
     fn ingest_reopens_with_sources_gone() -> Result<()> {

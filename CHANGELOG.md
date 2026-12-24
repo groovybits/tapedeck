@@ -1,5 +1,11 @@
 # TapeDeck changes
 
+## 0.5.0 · Back up a measured review
+
+* Use [the private library guide](docs/native-storage.md) to reserve a fresh library, check a MinIO bucket with a small marker and verify a round trip in a separate folder.
+* Keep the latest measured revision ID with the storage prefix. The restore checks every member before opening the selected variant.
+* Keep existing folders intact. A failed backup reports where to retry and how to resume interrupted transfers.
+
 ## 0.3.0 · From a recorded program to a saved experiment
 
 * Follow [one worked example](https://github.com/groovybits/videobench/blob/main/INSTALL.md#test-a-recorded-program-on-two-workers) from a transport stream through a four-variant sweep to a verified tape.

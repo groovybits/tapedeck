@@ -21,9 +21,8 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 // small enough for conditional PUT, even when a recording exceeds 5 GiB.
 const PART: u64 = 8 * 1024 * 1024;
 
-fn location(prefix: &str, id: &str) -> Result<Key> {
-    if !archive::valid_id(id)
-        || prefix.len() > 320
+fn folder(prefix: &str) -> Result<Key> {
+    if prefix.len() > 320
         || !prefix.split('/').all(|s| {
             !s.is_empty()
                 && s != "."
@@ -32,9 +31,16 @@ fn location(prefix: &str, id: &str) -> Result<Key> {
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         })
     {
-        return Err("Use a relative folder prefix and a lowercase SHA-256 tape ID".into());
+        return Err("Use a relative folder prefix without empty components or ..".into());
     }
-    Ok(Key::parse(format!("{prefix}/v1/{id}"))?)
+    Ok(Key::parse(format!("{prefix}/v1"))?)
+}
+
+fn location(prefix: &str, id: &str) -> Result<Key> {
+    if !archive::valid_id(id) {
+        return Err("Use a lowercase SHA-256 tape ID".into());
+    }
+    Ok(folder(prefix)?.child(id))
 }
 
 fn endpoint(s: &str) -> Result<bool> {
@@ -205,6 +211,54 @@ async fn download(store: &dyn ObjectStore, root: &Path, id: &str, base: &Key) ->
     stage.publish(id)
 }
 
+// A fixed, non-media marker works even when the client has no list or
+// delete permission. Rechecking can reuse it only if the bytes match.
+async fn probe(store: &dyn ObjectStore, prefix: &str) -> Result<()> {
+    let key = folder(prefix)?.child("connection-check.txt");
+    create(store, &key, Bytes::from_static(b"TapeDeck storage check v1\n"))
+        .await
+        .map_err(|_| "Check the API origin, private bucket, prefix, credentials and permission to create and read an object. A different check marker cannot be reused.".into())
+}
+
+pub fn check_store(prefix: &str) -> Result<()> {
+    let store = client()?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(probe(&store, prefix))
+}
+
+/// Round trip one explicit revision. Reserve a fresh destination before any
+/// transfer, so the caller cannot accidentally restore over an existing tape.
+pub fn backup(root: &Path, id: &str, prefix: &str, copy: &Path) -> Result<Value> {
+    let store = client()?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(round_trip(&store, root, id, prefix, copy))
+}
+
+async fn round_trip(
+    store: &dyn ObjectStore,
+    root: &Path,
+    id: &str,
+    prefix: &str,
+    copy: &Path,
+) -> Result<Value> {
+    let base = location(prefix, id)?;
+    archive::setup(copy)?;
+    eprintln!(
+        "1/3 Checking and saving the selected revision. Keep the ID {id} and prefix {prefix}."
+    );
+    upload(store, root, id, &base).await.map_err(|err|
+        format!("{err} Fix the cause, then retry tapedeck save with the same ID and prefix. Restore into the reserved folder {copy:?}."))?;
+    eprintln!("2/3 Restoring to {copy:?}.");
+    download(store, copy, id, &base).await.map_err(|err|
+        format!("{err} The backup completed. Retry tapedeck restore with this ID and prefix in a fresh folder."))?;
+    eprintln!("3/3 Checking every restored file against the original ID.");
+    archive::verify(copy, id)
+}
+
 pub fn save(root: &Path, id: &str, remote: &str) -> Result<()> {
     let base = location(remote, id)?;
     let store = client()?;
@@ -234,6 +288,45 @@ mod tests {
             .enable_all()
             .build()?
             .block_on(future)
+    }
+
+    #[test]
+    fn round_trip_reserves_new_libraries_and_verifies_a_separate_copy() -> Result<()> {
+        run(async {
+            let tmp = tempfile::tempdir()?;
+            let local = tmp.path().join("local");
+            let copy = tmp.path().join("copy");
+            let source = tmp.path().join("input.mp4");
+            fs::write(&source, b"data")?;
+            let tape = archive::ingest(&local, "Test", &source, &[])?;
+            let id = tape["id"].as_str().unwrap();
+            let store = InMemory::new();
+            let base = location("lab", id)?;
+            assert!(round_trip(&store, &local, id, "lab", &local).await.is_err());
+            assert!(store.head(&base.child("tape.json")).await.is_err());
+            assert_eq!(round_trip(&store, &local, id, "lab", &copy).await?, tape);
+            assert!(round_trip(&store, &local, id, "lab", &copy).await.is_err());
+            assert_eq!(archive::verify(&local, id)?, tape);
+            assert_eq!(archive::verify(&copy, id)?, tape);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn fixed_marker_reused_without_overwrite() -> Result<()> {
+        run(async {
+            let store = InMemory::new();
+            assert!(probe(&store, "../lab").await.is_err());
+            probe(&store, "lab/qa").await?;
+            let key = Key::from("lab/qa/v1/connection-check.txt");
+            let before = store.head(&key).await?;
+            probe(&store, "lab/qa").await?;
+            assert_eq!(store.head(&key).await?, before);
+            store.put(&key, "different".into()).await?;
+            assert!(probe(&store, "lab/qa").await.is_err());
+            assert_eq!(read(&store, &key, 100).await?, "different");
+            Ok(())
+        })
     }
 
     #[test]

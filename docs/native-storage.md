@@ -4,6 +4,58 @@ Local TapeDeck operations need no cloud account. An explicit save transfers the 
 
 The native Rust client talks directly to the S3 API using [object_store](https://docs.rs/object_store/0.12.5/object_store/aws/). No storage command-line utility is needed. The player does not receive credentials.
 
+## Try a backup and open the recovered tape
+
+The native TapeDeck command runs on the computer that holds your files. The browser shelf is separate. Keep storage credentials in the native process environment and out of the browser. For your first run use a short generated recording. The following commands start in the TapeDeck checkout and require Rust and FFmpeg with libx264.
+
+### 1. Choose a new library
+
+```sh
+cargo build --locked
+td="$PWD/target/debug/tapedeck"
+demo=$(mktemp -d)
+cd "$demo" || exit 1
+pwd
+"$td" setup ./library
+ffmpeg -v error -n -f lavfi -i testsrc2=s=320x180:r=24:d=2 -an -c:v libx264 original.mp4
+ffmpeg -v error -n -i original.mp4 -an -c:v libx264 -crf 30 small.mp4
+"$td" add ./library "First tape" original.mp4 small.mp4
+```
+
+Keep the printed folder path and copy the 64-character `id` into the `ID` shell variable. For example, use `read -r ID`, paste the ID alone, then press Return. This example uses temporary storage. For permanent work choose a private folder outside a sync service. If a file changes during a read, finish syncing before trying again.
+
+### 2. Include a measured comparison if you have one
+
+For a recording-only test, skip this step. To keep an actual measurement, run `"$td" open ./library "$ID" VB01 ./comparison`. Open that folder in VideoBench on Mac, compare the clips and save the local tape to a **new** folder. Set `MEASURED` to the saved folder path. Then run
+
+```sh
+"$td" record ./library "$ID" VB01 "$MEASURED"
+```
+
+**Replace `ID` with the new revision ID from record.** The new revision keeps the original recordings, numeric preview, time cues, unpaired samples and review history. The original revision stays unchanged. [See what survives](reviews.md#which-evidence-survives).
+
+### 3. Check private storage and recover a second copy
+
+[Configure the bucket](#configure-the-destination) in the same shell. For local development you can [start isolated MinIO](#optional-development-minio) in another terminal. Use an existing private bucket and a prefix set aside for the test.
+
+```sh
+prefix=studio/first-tape
+"$td" check-store "$prefix"
+```
+
+A successful check reports `marker_verified`. It conditionally creates and reads back one short, fixed marker at `PREFIX/v1/connection-check.txt`. It leaves that marker in place for retries, sends no recording and never lists the bucket. If the marker differs, choose a new prefix. A successful check establishes access to that marker. The backup verifies the actual tape.
+
+The next command sends the selected tape and its saved measurements. Reserve enough free space for another complete copy. The destination folder must **not exist**.
+
+```sh
+"$td" backup ./library "$ID" "$prefix" ./recovered
+"$td" open ./recovered "$ID" VB01 ./reopened
+```
+
+Look for `verified` set to true. Keep the tape ID, prefix, bucket and endpoint separately from the recordings. The receipt reports the new folder, number of encodes, number of saved reviews and last reviewed variant. A review count of zero means you backed up a revision without a measured preview. Open `./reopened` in VideoBench and check the selected pair and cues before relying on the backup.
+
+If an upload stops, repeat `"$td" save ./library "$ID" "$prefix"`. If only the recovery stopped, skip that upload. Use `"$td" restore ./retry "$ID" "$prefix"` with an unused folder and check `"$td" verify ./retry "$ID"`. No existing tape needs to be removed.
+
 ## Optional development MinIO
 
 Use a new, isolated store for local development. The following one-time setup creates two random credentials outside the checkout. It stops if the directory already exists, so it cannot replace an existing login.

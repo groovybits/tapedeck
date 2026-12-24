@@ -89,10 +89,19 @@ bucket="studio-test"
 s.create_bucket(Bucket=bucket)
 s.put_object(Bucket=bucket,Key=sys.argv[1],Body=sys.stdin.buffer.read(),Metadata={"seed":"first"})
 ''', key], input=first, env=env, check=True, timeout=30)
+        for _ in range(2):
+            assert json.loads(run(CLI, 'check-store', 'lab', env=client))['marker_verified']
         target = tmp / 'restored'
         run(CLI, 'restore', target, tape_id, 'lab', env=client, reject=True)
         assert not (target/tape_id).exists()
-        run(CLI, 'save', library, tape_id, 'lab', env=client)
+        copy = tmp / 'recovery'
+        receipt = json.loads(run(CLI, 'backup', library, tape_id, 'lab', copy, env=client))
+        assert receipt['verified'] and receipt['id'] == tape_id and receipt['prefix'] == 'lab'
+        assert receipt['reviews'] == 1 and receipt['last_variant'] == 'VB03' and receipt['variants'] == 4
+        assert receipt['restored'] == str(copy)
+        run(CLI, 'backup', library, tape_id, 'lab', copy, env=client, reject=True)
+        assert json.loads(run(CLI, 'verify', copy, tape_id)) == saved
+        print('PASS fixed marker, verified four tracks and measured VB03 review in a new library, refused reuse')
         run(CLI, 'save', library, tape_id, 'lab', env=client)
         run(engine, 'exec', cid, '/usr/bin/python3', '-c', setup+'''
 assert s.head_object(Bucket=bucket,Key=sys.argv[1])["Metadata"]["seed"]=="first"
@@ -100,7 +109,7 @@ assert s.head_object(Bucket=bucket,Key=sys.argv[1])["Metadata"]["seed"]=="first"
         run(CLI, 'restore', target, tape_id, 'lab', env=client)
         assert json.loads(run(CLI, 'verify', target, tape_id)) == saved
         print('PASS isolated MinIO refused incomplete restore, reused first part, verified retry and restore')
-        return target
+        return copy
     finally:
         run(engine, 'stop', '--time', '4', cid, env=env)
 
@@ -118,6 +127,8 @@ def test(tmp, args):
     run('python3', '-IB', q, 'worker', queue, '--name', 'fixture-example')
     run('python3', '-IB', args.bench/'tools/queue-tape.py', 'export', queue, exported)
     pin = digest(exported / 'Queue.json')
+    assert json.loads(run(CLI, 'setup', library))['library'] == str(library)
+    run(CLI, 'setup', library, reject=True)
     first = json.loads(run(CLI, 'import-queue', library, 'Generated test', exported, pin))
     assert first['experiment']['recipe'] == recipe
     assert first['experiment']['tracks'] == json.loads((exported/'Queue.json').read_bytes())['variants']

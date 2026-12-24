@@ -2,16 +2,19 @@
 
 Keep a master recording and its encodes together. Reopen a tape, switch between versions at the same elapsed time and see which files went into the experiment. Use [VideoBench](https://ensomnia.net/lab/videobench/) for frame matching, transport analysis and quality measurements.
 
-**0.3.0 for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
+**0.5.0 for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
 
 Rust owns the catalog, disk access, streaming, verification and optional S3 transfers. Rust compiled to WebAssembly handles title search in the viewer. The browser uses its own media decoder. The library works offline.
 
 ## Start a library
 
+For a first run, [make a disposable test tape and verify a backup](docs/native-storage.md#try-a-backup-and-open-the-recovered-tape). The browser shelf stays on this device. The native library lives in the folder you choose. Only an explicit copy to private storage sends recordings to your bucket.
+
 With a current Rust toolchain, run the following from this checkout. Substitute your own clip paths. The command copies the inputs, so allow space for the originals and the library.
 
 ```sh
 cargo build --locked
+target/debug/tapedeck setup ./library
 target/debug/tapedeck add ./library "Sunset test" ./reference.mp4 ./small.mp4 ./large.mp4
 target/debug/tapedeck serve ./library
 ```
@@ -20,6 +23,9 @@ Open **http://127.0.0.1:8787/** on this computer. Select a tape and play it. Cho
 
 | Command | What it does |
 | --- | --- |
+| `setup NEW_LIBRARY` | Create a private folder in an existing parent. For an existing library, skip setup and use `list`. |
+| `check-store PREFIX` | Try a fixed write and read in your configured private bucket. This sends no recordings. |
+| `backup LIBRARY ID PREFIX NEW_LIBRARY` | Upload the selected revision, restore to a new local folder and verify every file. Keep the receipt. |
 | `add LIBRARY TITLE MASTER [VARIANT ...]` | Make a new, private tape with up to 16 variants. Keep the printed tape ID. |
 | `import-queue LIBRARY TITLE EXPORT SHA256` | Verify and import a VideoBench batch in order, including the start time on the master. |
 | `open LIBRARY ID VB02 OUTPUT` | Write the master and second encode, their cues, the latest matching preview and experiment receipt into a new folder. |
