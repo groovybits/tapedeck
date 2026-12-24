@@ -2,7 +2,7 @@
 
 Keep a master recording and its encodes together. Reopen a tape, switch between versions at the same elapsed time and see which files went into the experiment. Use [VideoBench](https://ensomnia.net/lab/videobench/) for frame matching, transport analysis and quality measurements.
 
-**Source 0.5.1 for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
+**Source 0.6.0 for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
 
 Rust owns the catalog, disk access, streaming, verification and optional S3 transfers. Rust compiled to WebAssembly handles title search in the viewer. The browser uses its own media decoder. The library works offline.
 

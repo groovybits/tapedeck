@@ -23,8 +23,22 @@ Recheck the saved frame and gap positions against the fixed practical comparison
 
 Use the [native storage guide](docs/native-storage.md) to create a library, check the storage connection and restore the measured revision into a new location. Reopen the master, variants and saved review after a worker restart. Browser saves remain local to the profile unless explicitly exported.
 
-## After 0.5.0 · Results and playout
+## 0.6.0 · Resume an interrupted backup
+
+TapeDeck checks the original part before each upload. When a recording has changed, verify the source before retrying. The [storage guide](docs/native-storage.md) covers recovery into a new library.
+
+## 0.7.0 · Reproduce an experiment
 
 Keep a versioned history of results per tape and variant. Record the source identity, settings, window and software version with scores, unpaired ranges, audio, transport readings, ratings and notes. Show which checks were skipped. Reopen results without repeating analysis. Save a new revision when the settings change.
 
+## 0.8.0 · Broadcast and streaming exchange
+
+Keep track of the selected program and its clocks, audio, captions and cues as it moves from MPEG-TS to HLS and back.
+
+## 0.9.0 · Station rehearsal
+
 Use the same tape IDs to rehearse a station schedule. Include timed starts, pre-rolls, commercial breaks, IDs, slates, live holds, return cues, a fallback for missing media and a record of what actually played. Check a recording of the rehearsal against the schedule before enabling live output.
+
+## 1.0.0 · Install and recover
+
+Verify a clean installation, an upgrade and a rollback with a populated library. Compare the media, settings and reviews after restoring from an independent backup. Follow the [Perception Studio release plan](https://ensomnia.net/lab/roadmap/#road-to-1-0).

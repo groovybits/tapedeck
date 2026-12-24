@@ -1,6 +1,6 @@
 # TapeDeck changes
 
-## 0.5.1 · Resume interrupted backups
+## 0.6.0 · Resume interrupted backups
 
 * Check each part against the verified recording before uploading it. If a local edit changes a part during transfer, TapeDeck stops before that part can block a later retry.
 * Keep the same tape ID and prefix when retrying an interrupted upload of the original recording. For a conflict left by an earlier build, [verify the local tape and choose a fresh prefix](docs/native-storage.md#integrity-and-recovery).
