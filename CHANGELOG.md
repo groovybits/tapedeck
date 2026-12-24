@@ -1,6 +1,6 @@
 # TapeDeck changes
 
-## 0.3.0 · Native library
+## 0.2.3 · Native library
 
 * [Reopen a saved comparison](docs/reviews.md) with its cues, matched sample indices, unpaired sample times and capture warnings. Keep earlier revisions intact.
 * Retain the full encoder recipe and per-variant readbacks. View the selected recording’s settings, worker attempts and review counts.
