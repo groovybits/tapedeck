@@ -1,5 +1,11 @@
 # TapeDeck changes
 
+## 0.3.0 · From a recorded program to a saved experiment
+
+* Follow [one worked example](https://github.com/groovybits/videobench/blob/main/INSTALL.md#test-a-recorded-program-on-two-workers) from a transport stream through a four-variant sweep to a verified tape.
+* Open the complete worker export in VideoBench or import it with the Rust CLI for a portable library copy. Browser and Mac review positions stay on the device. The library format is unchanged.
+* [Repeat the recovery check](https://github.com/groovybits/videobench/blob/main/tools/VARIANT-QUEUE.md#reproduce-a-worker-interruption) with two containers and a generated master.
+
 ## 0.2.3 · Native library
 
 * [Reopen a saved comparison](docs/reviews.md) with its cues, matched sample indices, unpaired sample times and capture warnings. Keep earlier revisions intact.

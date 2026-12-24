@@ -12,12 +12,12 @@
 
 ## 0.3 · Connect the library and encoder workers
 
-- [ ] Show queue status, cancellation and recovery. Confirm that four variants from two workers survive a worker restart without duplicate results.
-- [ ] Connect the standalone library to the suite's web, desktop and container workflows. Keep existing storage intact.
+- [x] Show queue status, cancellation and recovery. Confirm that four variants from two workers survive a worker restart without duplicate results.
+- [x] Connect the standalone library to the suite's web, desktop and container workflows. Keep existing storage intact.
 
 ## 0.4 · Frame review
 
-Open a saved experiment at a matched frame or gap in VideoBench. Keep presentation time separate from the alignment engine's verdict.
+Recheck the saved frame and gap positions against the fixed practical comparisons as the matcher improves. Keep presentation time separate from the alignment decision.
 
 ## 0.5 · Public readiness
 

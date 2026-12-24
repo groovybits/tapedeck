@@ -2,7 +2,7 @@
 
 Keep a master recording and its encodes together. Reopen a tape, switch between versions at the same elapsed time and see which files went into the experiment. Use [VideoBench](https://ensomnia.net/lab/videobench/) for frame matching, transport analysis and quality measurements.
 
-**0.2.3 for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
+**0.3.0 for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
 
 Rust owns the catalog, disk access, streaming, verification and optional S3 transfers. Rust compiled to WebAssembly handles title search in the viewer. The browser uses its own media decoder. The library works offline.
 
@@ -34,12 +34,16 @@ Choose regular MP4, MOV, WebM, MKV or TS files. An archived codec may need a dif
 
 ## Bring in a VideoBench experiment
 
+Start with [a five-second recording and two workers](https://github.com/groovybits/videobench/blob/main/INSTALL.md#test-a-recorded-program-on-two-workers). Keep the original transport stream and receiver report. The experiment uses a copy of the selected program. You can open the completed export directly in VideoBench to compare all four encodes. **Save review** keeps a position and numeric readings in the current browser profile or Mac app. To preserve the files in a library, import the export with the command below.
+
 Run [VideoBench queue export](https://github.com/groovybits/videobench/blob/main/tools/QUEUE-TAPE.md) on a completed queue. Keep the SHA-256 printed at export as `PIN`. Supply that original receipt to TapeDeck. For an export folder called `take-01`, run
 
 ```sh
 target/debug/tapedeck import-queue ./library "Evening color test" ./take-01 "$PIN"
 target/debug/tapedeck serve ./library
 ```
+
+Use a local library path such as `./library` or an absolute path. TapeDeck rejects paths containing `..`.
 
 The importer checks the queue receipt, the sweep digest and the bytes of the master and every encode before adding a tape. A master excerpt starting at 7 seconds lines up with 0 seconds on each encode. This clock offset helps you switch versions while watching. VideoBench handles frame matching.
 
