@@ -82,6 +82,9 @@ select {
     linear-gradient(#303e48,#1c272f);
 }
 @media (forced-colors:active) { select { appearance:auto } }
+#experiment { margin-top:.6rem; padding:0 .8rem; border-radius:6px; background:#0d191e }
+#experiment summary { padding:.65rem 0; color:var(--source); font-weight:600 }
+#open-pair { display:block; font:.82rem/1.55 var(--mono); padding:.5rem 0 .9rem; overflow-wrap:anywhere; user-select:all }
 .metadata { margin-top:1rem; border-top:1px solid #3a4c57; padding:1rem 0 .25rem; flex-wrap:wrap }
 #file { color:var(--source); overflow-wrap:anywhere; font-weight:600 }
 #file::before { content:"↓ "; font:1.12rem var(--mono) }

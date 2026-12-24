@@ -1,6 +1,10 @@
 # TapeDeck changes
 
-## 0.3.0-dev · Native library
+## 0.3.0 · Native library
+
+* [Reopen a saved comparison](docs/reviews.md) with its cues, matched sample indices, unpaired sample times and capture warnings. Keep earlier revisions intact.
+* Retain the full encoder recipe and per-variant readbacks. View the selected recording’s settings, worker attempts and review counts.
+* Check each report during verification, private save and restore. Reuse an interrupted upload only after verifying identical content.
 
 * Import a master and up to 16 variants, list tapes and verify every stored byte with the Rust CLI.
 * Search by title with the same Rust function on the command line and in the browser via WebAssembly. Compare renditions at the same playback time.

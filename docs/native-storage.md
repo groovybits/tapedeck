@@ -62,9 +62,9 @@ tapedeck restore ./restored "$TAPE_ID" studio/experiments
 
 ## Integrity and recovery
 
-- Save verifies the local tape first. It reads only declared media, splits each recording into parts of up to 8 MiB and writes to `PREFIX/v1/TAPE_ID/media/FILE_SHA256/PART_NUMBER`. Part numbering starts at zero.
+- Save verifies the local tape first. It reads only declared recordings and [numeric reviews](reviews.md), splits each member into parts of up to 8 MiB and writes to `PREFIX/v1/TAPE_ID/media/FILE_SHA256/PART_NUMBER`. Part numbering starts at zero.
 - Each conditional write is read back and compared. This adds download traffic. An interrupted save can resume with the same command. Identical parts are reused and a conflict stops the operation. The client leaves partial objects private for a retry. It never overwrites them.
-- The final object `PREFIX/v1/TAPE_ID/tape.json` marks completion. Restore checks its digest against the requested tape ID and validates the filenames before opening a staged output. It checks the length and digest of each reconstructed recording before publishing the whole tape. Choose a destination library that does not already contain that ID.
+- The final object `PREFIX/v1/TAPE_ID/tape.json` marks completion. Restore checks its digest against the requested tape ID and validates the filenames before opening a staged output. It checks the length and digest of each reconstructed member and the structure of each review before publishing the whole tape. Choose a destination library that does not already contain that ID.
 - Keep originals until you have restored and verified a separate copy. The tape ID detects changes relative to the ID you retained. Treat an ID supplied by someone else as untrusted until you confirm its source.
 
 Run `cargo test --locked --lib remote::` for offline tests with an in-memory object store. They cover interrupted transfers, conflicts, damaged media, forged paths, unknown files and an existing destination. They need no bucket or private recording.

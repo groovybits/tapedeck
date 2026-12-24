@@ -5,6 +5,8 @@ use std::{
 use tapedeck::{archive, catalog, remote, server};
 const USAGE: &str = "tapedeck add LIBRARY TITLE MASTER [VARIANT ...]
 tapedeck import-queue LIBRARY TITLE EXPORT SHA256
+tapedeck open LIBRARY ID VARIANT OUTPUT
+tapedeck record LIBRARY ID VARIANT PAIR
 tapedeck list LIBRARY [QUERY]
 tapedeck verify LIBRARY ID
 tapedeck save LIBRARY ID PREFIX
@@ -12,6 +14,10 @@ tapedeck restore LIBRARY ID PREFIX
 tapedeck serve LIBRARY [PORT]";
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() == 1 && args[0] == "--version" {
+        println!("tapedeck {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     if args.is_empty() || args[0] == "--help" {
         println!("{USAGE}");
         return Ok(());
@@ -30,6 +36,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         )?,
         (Some("import-queue"), [title, export, pin]) => {
             archive::import_queue(root, &utf8(title)?, Path::new(export), &utf8(pin)?)?
+        }
+        (Some("open"), [id, variant, output]) => {
+            archive::open_pair(root, &utf8(id)?, &utf8(variant)?, Path::new(output))?
+        }
+        (Some("record"), [id, variant, pair]) => {
+            archive::record(root, &utf8(id)?, &utf8(variant)?, Path::new(pair))?
         }
         (Some("list"), args) if args.len() <= 1 => {
             let mut rows = archive::catalog(root)?;

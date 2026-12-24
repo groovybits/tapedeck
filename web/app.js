@@ -89,6 +89,7 @@ function load(file, keepTime = true) {
   $('master').setAttribute('aria-pressed', String(!isB));
   $('variant').setAttribute('aria-pressed', String(isB));
   $('side').textContent = isB ? 'B · Variant ' + (tape.variants.indexOf(file) + 1) : 'A · Master';
+  showExperiment();
   const url = '/media/' + tape.id + '/' + encodeURIComponent(file.file);
   $('file').href = url;
   $('file').download = file.file;
@@ -133,9 +134,45 @@ function load(file, keepTime = true) {
   });
 }
 
+// Keep the evidence tied to the B selector while the user flips to A.
+function showExperiment() {
+  const i = $('variants').selectedIndex;
+  const experiment = tape.experiment;
+  const track = experiment?.tracks[i];
+  $('experiment').hidden = !track;
+  if (!track) return;
+  const recipe = experiment.recipe?.variants[i];
+  const past = experiment.history.filter(e => e.variant === track.id);
+  const preview = past.at(-1);
+  const rate = recipe && (recipe.crf != null ? 'CRF ' + recipe.crf : recipe.bitrate_kbps + ' kb/s');
+  $('summary').textContent = [track.id, rate, preview ? preview.pairs + ' saved pairs' : 'No review yet']
+    .filter(Boolean).join(' · ');
+  $('record').replaceChildren();
+  function line(key, value) {
+    const term = document.createElement('dt'), detail = document.createElement('dd');
+    term.textContent = key;
+    detail.textContent = value;
+    $('record').append(term, detail);
+  }
+  if (recipe) {
+    line('Recipe', [recipe.codec || 'libx264', recipe.preset, rate, recipe.pixel_format || 'yuv420p',
+      recipe.fps && recipe.fps + ' fps', recipe.max_gop && 'GOP ≤ ' + recipe.max_gop,
+      recipe.max_b_frames != null && 'B ≤ ' + recipe.max_b_frames,
+      recipe.audio_kbps ? 'AAC ' + recipe.audio_kbps + ' kb/s' : 'Video only'].filter(Boolean).join(' · '));
+  }
+  const info = [track.codec, track.width && track.height && track.width + ' × ' + track.height,
+    track.frames && track.frames + ' frames', track.elapsed_ms != null && track.elapsed_ms + ' ms',
+    track.attempts && track.attempts + (track.attempts === 1 ? ' attempt' : ' attempts')].filter(Boolean);
+  if (info.length) line('Worker', info.join(' · '));
+  if (past.length) line('Reviews', past.map(e => e.pairs + ' pairs').join(' → '));
+  line('Tape ID', tape.id);
+  $('open-pair').textContent = 'tapedeck open LIBRARY ' + tape.id + ' ' + track.id + ' review-' + track.id;
+}
+
 function openTape(item) {
   if (item.id === tape?.id && !video.error) return;
   tape = item;
+  $('experiment').open = false;
   $('title').textContent = tape.title;
   const q = tape.queue;
   $('excerpt').hidden = !q;
@@ -168,6 +205,8 @@ function render() {
     label.textContent = item.title;
     const n = item.variants.length;
     info.textContent = n ? 'Master + ' + n + (n === 1 ? ' variant' : ' variants') : 'Master only';
+    const reviews = item.experiment?.history.length;
+    if (reviews) info.textContent += ' · ' + reviews + (reviews === 1 ? ' review' : ' reviews');
     label.append(info);
     button.append(icon, label);
     button.dataset.id = item.id;
@@ -190,7 +229,7 @@ async function refresh() {
     if (!response.ok) throw Error();
     const data = await response.json();
     if (!Array.isArray(data) || !data.every(validTape)) throw Error();
-    tapes = data;
+    tapes = data.sort((a,b) => (b.experiment?.history.length || 0) - (a.experiment?.history.length || 0));
     if ($('notice').textContent === message) notice('');
     $('deck').hidden = !tapes.length;
     $('message').hidden = !!tapes.length;

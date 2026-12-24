@@ -2,9 +2,9 @@
 
 Keep a master recording and its encodes together. Reopen a tape, switch between versions at the same elapsed time and see which files went into the experiment. Use [VideoBench](https://ensomnia.net/lab/videobench/) for frame matching, transport analysis and quality measurements.
 
-**0.3 development for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
+**0.3.0 for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
 
- Rust owns the catalog, disk access, streaming, verification and optional S3 transfers. Rust compiled to WebAssembly handles title search in the viewer. The browser uses its own media decoder. The library works offline.
+Rust owns the catalog, disk access, streaming, verification and optional S3 transfers. Rust compiled to WebAssembly handles title search in the viewer. The browser uses its own media decoder. The library works offline.
 
 ## Start a library
 
@@ -22,6 +22,8 @@ Open **http://127.0.0.1:8787/** on this computer. Select a tape and play it. Cho
 | --- | --- |
 | `add LIBRARY TITLE MASTER [VARIANT ...]` | Make a new, private tape with up to 16 variants. Keep the printed tape ID. |
 | `import-queue LIBRARY TITLE EXPORT SHA256` | Verify and import a VideoBench batch in order, including the start time on the master. |
+| `open LIBRARY ID VB02 OUTPUT` | Write the master and second encode, their cues, the latest matching preview and experiment receipt into a new folder. |
+| `record LIBRARY ID VB02 PAIR` | Verify a measured Mac A/B pair, create a new revision and print the new ID. Preserve the original. |
 | `list LIBRARY [QUERY]` | Show titles, IDs, sizes and digests. Search ignores case. |
 | `serve LIBRARY [PORT]` | Serve the read-only library on loopback. Port 0 chooses a free port. |
 | `verify LIBRARY ID` | Read every declared file and compare its size and SHA-256. |
@@ -41,7 +43,34 @@ target/debug/tapedeck serve ./library
 
 The importer checks the queue receipt, the sweep digest and the bytes of the master and every encode before adding a tape. A master excerpt starting at 7 seconds lines up with 0 seconds on each encode. This clock offset helps you switch versions while watching. VideoBench handles frame matching.
 
-Keep the original export for the full recipe and worker information. TapeDeck retains the media, order, interval and receipt digests. It does not copy job logs, raw queue data or the Mac manifest.
+The library keeps the recipe, per-track worker readbacks, timing and content digests. Choose **B** in the viewer and expand its recipe to inspect the selected version. A track can show the codec, size, frame count, attempts and elapsed time. These are worker observations. A playback offset alone cannot establish a frame match.
+
+## Reopen a measured comparison
+
+Pick the tape ID from import or `tapedeck list ./library`. Set `ID` to that value. Choose a variant that exists on your tape. For the second encode, run
+
+```sh
+tapedeck open ./library "$ID" VB02 ./compare-second
+```
+
+Open the new folder in VideoBench with **File → Open Local Tape** on Mac. Run **Compare clips**, then **File → Save Local Tape**. Use the resulting A/B folder as `MEASURED`. Record that comparison against the original tape.
+
+```sh
+tapedeck record ./library "$ID" VB02 "$MEASURED"
+```
+
+Set `REVISION` to the new ID printed by record. After restarting, use
+
+```sh
+tapedeck verify ./library "$REVISION"
+tapedeck open ./library "$REVISION" VB02 ./reopened
+```
+
+Open `reopened` in VideoBench. The two clips, actual start times, comparison length and measured sample map travel together. Opening another variant uses its own most recent review or the original cues. A new comparison computes fresh results. The original ID continues to open the previous version.
+
+A review records numeric preview measurements, including unpaired timestamps and capture warnings. VMAF files, rendered pictures, audio samples, raw job logs and private paths stay outside the review. The current pair reader accepts MP4, MOV and WebM. TapeDeck can still archive and play compatible TS or MKV inputs. Each revision is self-contained. Allow storage for another copy of the tape and use a new output folder outside the library.
+
+See [the file format and recovery checks](docs/reviews.md) for what the receipt proves.
 
 ## Use a container
 

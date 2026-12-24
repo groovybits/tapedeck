@@ -38,12 +38,19 @@ function importQueue(temp,library,master) {
     const name=i?'VB02.mp4':'B.mp4';
     execFileSync('ffmpeg',['-nostdin','-v','error','-n','-ss','2','-i',master,'-t','2','-vf','scale='+width+':-2',
       '-an','-c:v','libx264','-threads','2','-movflags','faststart',join(dir,name)]);
-    return {id:'VB0'+(i+1),...file(name)};
+    return {id:'VB0'+(i+1),...file(name),codec:'h264',attempts:i+1,width,height:width*9/16,frames:48};
   });
   const sweep_sha256=write('sweep.json',{schema:'videobench.sweep.v1',start_seconds:2,seconds:2,
     variants:[320,480].map(width=>({preset:'medium',crf:23,width,height:width*9/16}))});
   const pin=write('Queue.json',{schema:'videobench.queue-tape.v1',source:file('A.mp4'),sweep_sha256,variants});
-  execFileSync(cli,['import-queue',library,'Queue excerpt',dir,pin]);
+  const origin=JSON.parse(execFileSync(cli,['import-queue',library,'Queue excerpt',dir,pin]));
+  const copy=join(temp,'review');
+  execFileSync(cli,['open',library,origin.id,'VB02',copy]);
+  const tape=JSON.parse(readFileSync(join(copy,'Tape.json')));
+  tape.settings.preview={timesUs:[[2000000,2041667],[0,41667]],pairs:[[0,0],[1,1]],
+    skipped:[false,false],partial:[false,false],truncated:[false,false],seek:false};
+  writeFileSync(join(copy,'Tape.json'),JSON.stringify(tape));
+  execFileSync(cli,['record',library,origin.id,'VB02',copy]);
 }
 
 async function checkExcerpt(page) {
@@ -54,8 +61,10 @@ async function checkExcerpt(page) {
   };
   const seek=t=>page.locator('video').evaluate((v,t)=>{v.currentTime=t;},t);
   await page.fill('#search','Queue');
-  await page.click('#list button');
+  await page.getByRole('button',{name:/1 review/}).click();
   await time(640,2);
+  assert.match(await text(page,'summary'),/VB01 · CRF 23 · No review yet/);
+  await page.click('#summary');
   assert.match(await text(page,'excerpt'),/0:02 to 0:04/);
   assert.match(await text(page,'hint'),/within the excerpt/);
   await seek(3.25);
@@ -65,7 +74,11 @@ async function checkExcerpt(page) {
   await time(320,1.25);
   await page.selectOption('#variants','1');
   await time(480,1.25);
+  assert.match(await text(page,'summary'),/VB02 · CRF 23 · 2 saved pairs/);
+  assert.match(await text(page,'record'),/480 × 270 · 48 frames · 2 attempts/);
+  assert.match(await text(page,'open-pair'),/^tapedeck open LIBRARY [a-f0-9]{64} VB02 review-VB02$/);
   await page.click('#master');
+  assert.match(await text(page,'summary'),/VB02 · CRF 23 · 2 saved pairs/);
   await time(640,3.25);
   for(const t of [.25,4]) {
     await seek(t);
@@ -137,7 +150,7 @@ async function check(url,mobile,add) {
       await page.waitForFunction(()=>typeof wasm?.matches==='function');
     }
     await page.locator('#list button').first().waitFor();
-    assert.equal(await page.locator('#list button').count(),3);
+    assert.equal(await page.locator('#list button').count(),4);
     assert.equal(await page.locator('img').count(),0);
     await page.fill('#search','not present');
     await page.locator('#empty').waitFor();
@@ -181,11 +194,12 @@ async function check(url,mobile,add) {
     await page.click('#list button');
     assert.equal(await text(page,'title'),literal);
     assert(await page.locator('#excerpt').isHidden());
+    assert(await page.locator('#experiment').isHidden());
     assert.ok(await page.locator('#variant').isHidden());
     assert.equal(await page.locator('img').count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS',mobile?'mobile WebKit, fallback search':'Chrome, Rust/Wasm search',
-      'literal titles, paused and playing A/B, queue excerpt, rapid switching, bounds and master-only');
+      'literal titles, paused and playing A/B, queue excerpt, rapid switching, recipe, history, bounds and master-only');
   } finally { await browser.close(); }
 }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Read VideoBench queue exports through the immutable archive's staging area.
-//! Only the two pins and master-relative timing survive import. A recipe never
+//! Only validated recipe fields and track readbacks survive import. A recipe never
 //! becomes a command and no filename in a receipt is used for a filesystem lookup.
 use super::*;
 
@@ -91,6 +91,7 @@ pub fn import_queue(root: &Path, title: &str, export: &Path, pin: &str) -> Resul
         return Err("Expected an ordered queue matching its VideoBench sweep".into());
     }
 
+    let experiment = review::experiment(sweep, items);
     let root = directory(root, true)?;
     let mut stage = Stage::new(&root)?;
     let master = member(&mut stage, &dir, 0, &queue["source"])?;
@@ -101,7 +102,7 @@ pub fn import_queue(root: &Path, title: &str, export: &Path, pin: &str) -> Resul
         .collect::<Result<Vec<_>>>()?;
     finish(
         stage,
-        json!({"schema":SCHEMA,"title":title,"master":master,"variants":variants,"queue":receipt}),
+        json!({"schema":SCHEMA,"title":title,"master":master,"variants":variants,"queue":receipt,"experiment":experiment}),
     )
 }
 
@@ -138,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn imports_all_media_and_preserves_only_the_pins_and_cues() -> Result<()> {
+    fn imports_all_media_and_preserves_pins_recipe_and_cues() -> Result<()> {
         let tmp = tempdir()?;
         let root = tmp.path().join("library");
         let export = tmp.path().join("export");

@@ -1,0 +1,585 @@
+// SPDX-License-Identifier: MIT
+//! One track per rendition. The immutable manifest holds the recipe and revision
+//! index. Large numeric preview reports are separate hashed members, never paths
+//! or commands supplied by an input document.
+use super::*;
+
+const REPORT_LIMIT: u64 = 4 * 1024 * 1024;
+const JS_INT: u64 = 9_007_199_254_740_991;
+const READBACK: &[&str] = &[
+    "codec",
+    "frames",
+    "width",
+    "height",
+    "attempts",
+    "manifest_sha256",
+    "elapsed_ms",
+];
+
+fn in_range(v: &Value, min: u64, max: u64) -> bool {
+    v.as_u64().is_some_and(|n| (min..=max).contains(&n))
+}
+
+fn allowed(v: &Value, values: &str) -> bool {
+    v.as_str()
+        .is_some_and(|text| values.split_whitespace().any(|s| s == text))
+}
+
+// Accept declarative VideoBench settings only. Even a fully pinned manifest
+// cannot turn the local archive into an arbitrary metadata or command channel.
+fn variant_ok(v: &Value) -> bool {
+    let Some(v) = v.as_object() else {
+        return false;
+    };
+    v.contains_key("preset")
+        && (v.contains_key("crf") != v.contains_key("bitrate_kbps"))
+        && v.contains_key("width") == v.contains_key("height")
+        && v.iter().all(|(k, s)| match k.as_str() {
+            "preset" => allowed(
+                s,
+                "ultrafast superfast veryfast faster fast medium slow slower veryslow",
+            ),
+            "codec" => allowed(s, "libx264 libx265"),
+            "pixel_format" => allowed(
+                s,
+                "yuv420p yuv420p10le yuv422p yuv422p10le yuv444p yuv444p10le",
+            ),
+            "fps" => allowed(s, "24000/1001 24 25 30000/1001 30 50 60000/1001 60"),
+            "crf" => in_range(s, 0, 51),
+            "bitrate_kbps" => in_range(s, 1, 1_000_000),
+            "max_gop" => in_range(s, 1, 600),
+            "max_b_frames" => in_range(s, 0, 16),
+            "width" => in_range(s, 16, 3840),
+            "height" => in_range(s, 16, 2160),
+            "audio_kbps" => matches!(s.as_u64(), Some(96 | 128 | 160 | 192 | 256 | 320)),
+            _ => false,
+        })
+}
+
+pub(super) fn experiment(recipe: Value, items: &[Value]) -> Value {
+    let tracks = items
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let mut track = json!({"id":label(i+1),"bytes":row["bytes"],"sha256":row["sha256"]});
+            for &k in READBACK {
+                if let Some(value) = row.get(k) {
+                    track[k] = value.clone();
+                }
+            }
+            track
+        })
+        .collect::<Vec<_>>();
+    json!({"recipe":recipe,"tracks":tracks,"history":[]})
+}
+
+pub(super) fn history(tape: &Value) -> &[Value] {
+    tape["experiment"]["history"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+pub(super) fn validate(tape: &Value) -> Result<()> {
+    let Some(exp) = tape.get("experiment") else {
+        return Ok(());
+    };
+    let variants = tape["variants"].as_array().unwrap();
+    let tracks = exp["tracks"]
+        .as_array()
+        .ok_or("Missing experiment tracks")?;
+    let events = exp["history"]
+        .as_array()
+        .ok_or("Missing experiment history")?;
+    if exp.as_object().map(|v| v.len()) != Some(3)
+        || tracks.len() != variants.len()
+        || events.len() > 64
+    {
+        return Err("Unexpected experiment metadata or more than 64 reviews".into());
+    }
+    let recipe = exp.get("recipe").ok_or("Missing recipe")?;
+    if !recipe.is_null() {
+        let receipt = tape
+            .get("queue")
+            .ok_or("Recipe requires a verified queue")?;
+        if recipe["schema"] != "videobench.sweep.v1"
+            || recipe["seconds"] != receipt["seconds"]
+            || recipe.get("start_seconds").unwrap_or(&json!(0)) != &receipt["start_seconds"]
+            || recipe.as_object().map(|v| v.len())
+                != Some(3 + usize::from(recipe.get("start_seconds").is_some()))
+            || !recipe["variants"]
+                .as_array()
+                .is_some_and(|v| v.len() == tracks.len() && v.iter().all(variant_ok))
+        {
+            return Err("Invalid VideoBench recipe or inconsistent master cue".into());
+        }
+    }
+    for (i, track) in tracks.iter().enumerate() {
+        if track["id"] != label(i + 1)
+            || track["bytes"] != variants[i]["bytes"]
+            || track["sha256"] != variants[i]["sha256"]
+            || !track.as_object().is_some_and(|obj| {
+                obj.iter().all(|(key, v)| match key.as_str() {
+                    "id" | "bytes" | "sha256" => true,
+                    "codec" => allowed(v, "h264 hevc"),
+                    "manifest_sha256" => v.as_str().is_some_and(valid_id),
+                    "elapsed_ms" => v.is_null() || in_range(v, 0, JS_INT),
+                    "frames" | "width" | "height" | "attempts" => in_range(v, 1, JS_INT),
+                    _ => false,
+                })
+            })
+        {
+            return Err("Track differs from the archived encode".into());
+        }
+    }
+    for (index, row) in events.iter().enumerate() {
+        if row.as_object().map(|o| o.len()) != Some(6)
+            || !tracks.iter().any(|t| t["id"] == row["variant"])
+            || row["file"] != format!("review{:02}.json", index + 1)
+            || !in_range(&row["bytes"], 1, REPORT_LIMIT)
+            || !in_range(&row["pairs"], 0, 16_000)
+            || !["parent", "sha256"]
+                .iter()
+                .all(|k| row[k].as_str().is_some_and(valid_id))
+        {
+            return Err("Invalid review history".into());
+        }
+    }
+    Ok(())
+}
+
+fn two(v: &Value) -> bool {
+    v.as_array().is_some_and(|a| a.len() == 2)
+}
+
+fn valid_preview(p: &Value) -> bool {
+    if p.as_object().map(|o| o.len()) != Some(6)
+        || !p["seek"].is_boolean()
+        || !two(&p["timesUs"])
+        || !["partial", "skipped", "truncated"]
+            .iter()
+            .all(|k| two(&p[k]) && p[k][0].is_boolean() && p[k][1].is_boolean())
+    {
+        return false;
+    }
+    let Some(rows) = p["pairs"].as_array() else {
+        return false;
+    };
+    rows.len() <= 16_000
+        && [0, 1].into_iter().all(|side| {
+            let Some(times) = p["timesUs"][side].as_array() else {
+                return false;
+            };
+            !times.is_empty()
+                && times.len() <= 16_000
+                && times.iter().all(|v| in_range(v, 0, JS_INT))
+                && times.windows(2).all(|t| t[0].as_u64() < t[1].as_u64())
+                && rows
+                    .iter()
+                    .all(|row| two(row) && in_range(&row[side], 0, times.len() as u64 - 1))
+                && rows
+                    .windows(2)
+                    .all(|w| w[0][side].as_u64() < w[1][side].as_u64())
+        })
+}
+
+fn settings_ok(s: &Value) -> bool {
+    let bound = JS_INT / 1000;
+    if s["sides"] != json!(["a", "b"])
+        || !two(&s["startMs"])
+        || ![0, 1]
+            .into_iter()
+            .all(|i| in_range(&s["startMs"][i], 0, bound))
+        || !(s["lengthMs"].is_null() || in_range(&s["lengthMs"], 1, bound))
+        || !valid_preview(&s["preview"])
+        || !s.as_object().is_some_and(|o| {
+            o.keys().all(|k| {
+                matches!(
+                    k.as_str(),
+                    "sides" | "startMs" | "lengthMs" | "preview" | "experiment"
+                )
+            })
+        })
+    {
+        return false;
+    }
+    let e = &s["experiment"];
+    let p = &s["preview"];
+    if e.is_null() {
+        return true;
+    }
+    let n = p["pairs"].as_array().unwrap().len();
+    if e.as_object().map(|o| o.len()) != Some(4)
+        || !two(&e["rates"])
+        || n < 3
+        || !in_range(&e["rates"][0], 1, 20_000)
+        || !in_range(&e["rates"][1], 1, 20_000)
+        || e["rates"][0].as_u64() >= e["rates"][1].as_u64()
+        || !in_range(&e["pairIndex"], 0, n as u64 - 1)
+        || !in_range(&e["distance"], 0, 64)
+        || !e["mse"].as_f64().is_some_and(|n| n > 0.0 && n <= 65025.0)
+        || p["seek"] != false
+        || p["skipped"] != json!([false, false])
+        || p["partial"] != json!([false, false])
+    {
+        return false;
+    }
+    let index = p["pairs"][e["pairIndex"].as_u64().unwrap() as usize][0]
+        .as_u64()
+        .unwrap() as usize;
+    let t = p["timesUs"][0][index].as_u64().unwrap();
+    let start = s["startMs"][0].as_u64().unwrap();
+    start.is_multiple_of(1000)
+        && t >= start * 1000
+        && s["lengthMs"]
+            .as_u64()
+            .is_none_or(|length| length.is_multiple_of(1000) && t - start * 1000 < length * 1000)
+}
+
+fn bounded(file: File) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.take(REPORT_LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > REPORT_LIMIT {
+        return Err("Review exceeds 4 MiB".into());
+    }
+    Ok(bytes)
+}
+
+pub(super) fn read_settings(file: File, row: &Value) -> Result<Value> {
+    let bytes = bounded(file)?;
+    if row["bytes"] != bytes.len() as u64
+        || row["sha256"] != format!("{:x}", Sha256::digest(&bytes))
+    {
+        return Err("Review differs from its receipt".into());
+    }
+    let s: Value = serde_json::from_slice(&bytes)?;
+    if !settings_ok(&s) || row["pairs"] != s["preview"]["pairs"].as_array().unwrap().len() as u64 {
+        return Err("Invalid measured comparison".into());
+    }
+    Ok(s)
+}
+
+impl Stage<'_> {
+    pub(crate) fn check_report(&self, tape: &Value, name: &str) -> Result<()> {
+        let row = history(tape)
+            .iter()
+            .find(|r| r["file"] == name)
+            .ok_or("Missing review")?;
+        read_settings(at(&self.dir, name.as_ref(), libc::O_RDONLY)?, row)?;
+        Ok(())
+    }
+
+    fn write_json(&mut self, name: &str, value: &Value, limit: u64) -> Result<(u64, String)> {
+        let bytes = serde_json::to_vec(value)?;
+        if bytes.len() as u64 > limit {
+            return Err("Experiment record exceeds its limit".into());
+        }
+        let mut dest = self.file(name)?;
+        dest.write_all(&bytes)?;
+        dest.sync_all()?;
+        Ok((bytes.len() as u64, format!("{:x}", Sha256::digest(&bytes))))
+    }
+}
+
+fn pair<'a>(tape: &'a Value, variant: &str) -> Result<[&'a Value; 2]> {
+    let v = tape["variants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .find(|(i, _)| label(i + 1) == variant)
+        .ok_or("Choose an existing variant such as VB01")?
+        .1;
+    let files = [&tape["master"], v];
+    if files
+        .iter()
+        .any(|f| !matches!(extension(f), "mp4" | "mov" | "webm"))
+    {
+        return Err("VideoBench local tapes require MP4, MOV or WebM".into());
+    }
+    Ok(files)
+}
+
+fn extension(row: &Value) -> &str {
+    row["file"].as_str().unwrap().split_once('.').unwrap().1
+}
+
+fn copy_verified(dir: &File, row: &Value, out: File) -> Result<()> {
+    let input = at(dir, row["file"].as_str().unwrap().as_ref(), libc::O_RDONLY)?;
+    let (size, digest) = transfer(input, Some(out))?;
+    if row["bytes"] != size || row["sha256"] != digest {
+        return Err("Tape member changed".into());
+    }
+    Ok(())
+}
+
+fn with_experiment(root: &File, id: &str) -> Result<Value> {
+    let mut tape = inspect(root, id, false, None)?.0;
+    tape.as_object_mut().unwrap().remove("id");
+    if tape.get("experiment").is_none() {
+        tape["experiment"] = experiment(Value::Null, tape["variants"].as_array().unwrap());
+    }
+    Ok(tape)
+}
+
+/// Verify and export the chosen pair and most recent matching review. Only the
+/// caller selects the output directory. The VideoBench reader verifies both
+/// media digests again when the pair is opened.
+pub fn open_pair(root: &Path, id: &str, variant: &str, out: &Path) -> Result<Value> {
+    let base = directory(root, false)?;
+    let tape = with_experiment(&base, id)?;
+    let members = pair(&tape, variant)?;
+    let dir = at(&base, id.as_ref(), DIR)?;
+    let name = out.file_name().ok_or("Choose a new pair directory")?;
+    let parent = directory(out.parent().ok_or("Missing destination parent")?, false)?;
+    let mut stage = Stage::new(&parent)?;
+    let mut decks = Vec::new();
+    for (side, item) in ["a", "b"].into_iter().zip(members) {
+        let ext = extension(item);
+        let dest = format!("{}.{ext}", side.to_uppercase());
+        copy_verified(&dir, item, stage.file(&dest)?)?;
+        decks.push(json!({"side":side,"label":item["file"],"ext":ext,"bytes":item["bytes"],"sha256":item["sha256"]}));
+    }
+    let mut settings = json!({"sides":["a","b"], "startMs":[tape["queue"]["start_seconds"].as_u64().unwrap_or(0)*1000,0]});
+    if let Some(seconds) = tape["queue"]["seconds"].as_u64() {
+        settings["lengthMs"] = json!(seconds * 1000);
+    }
+    if let Some(row) = history(&tape)
+        .iter()
+        .rev()
+        .find(|r| r["variant"] == variant)
+    {
+        settings = read_settings(
+            at(&dir, row["file"].as_str().unwrap().as_ref(), libc::O_RDONLY)?,
+            row,
+        )?;
+    }
+    let (_, sha) = stage.write_json(
+        "Tape.json",
+        &json!({"format":"groovy-tape/1","decks":decks,"settings":settings}),
+        REPORT_LIMIT,
+    )?;
+    let exp = &tape["experiment"];
+    let events: Vec<_> = history(&tape)
+        .iter()
+        .map(|e| json!({"variant":e["variant"],"parent":e["parent"],"pairs":e["pairs"]}))
+        .collect();
+    let review = json!({"schema":"ensomnia.review.v1","tape_id":id,"variant":variant,"tape_sha256":sha,
+        "recipe":exp["recipe"],"tracks":exp["tracks"],"history":events});
+    stage.write_json("Review.json", &review, LIMIT)?;
+    stage.publish_as(name)?;
+    Ok(review)
+}
+
+/// Save a Mac pair as a fresh immutable revision. A caller can retain the
+/// latest ID alone or keep previous IDs to reproduce older selections.
+pub fn record(root: &Path, id: &str, variant: &str, pair_dir: &Path) -> Result<Value> {
+    let base = directory(root, false)?;
+    let mut tape = with_experiment(&base, id)?;
+    let dir = directory(pair_dir, false)?;
+    let raw = bounded(at(&dir, "Tape.json".as_ref(), libc::O_RDONLY)?)?;
+    let doc: Value = serde_json::from_slice(&raw)?;
+    let settings = &doc["settings"];
+    if doc["format"] != "groovy-tape/1" || !two(&doc["decks"]) || !settings_ok(settings) {
+        return Err("Choose a VideoBench A/B tape with a measured preview".into());
+    }
+    for (i, item) in pair(&tape, variant)?.iter().enumerate() {
+        let deck = &doc["decks"][i];
+        let side = ["a", "b"][i];
+        let ext = extension(item);
+        if deck["side"] != side
+            || deck["ext"] != ext
+            || deck["sha256"] != item["sha256"]
+            || deck["bytes"] != item["bytes"]
+        {
+            return Err("Saved comparison belongs to different media".into());
+        }
+        let name = format!("{}.{ext}", side.to_uppercase());
+        let (bytes, sha) = transfer(at(&dir, name.as_ref(), libc::O_RDONLY)?, None)?;
+        if item["bytes"] != bytes || item["sha256"] != sha {
+            return Err("Changed comparison input".into());
+        }
+    }
+    let count = history(&tape).len();
+    if count >= 64 {
+        return Err("Start a new tape after 64 measured reviews".into());
+    }
+    let mut stage = Stage::new(&base)?;
+    let old = at(&base, id.as_ref(), DIR)?;
+    for row in members(&tape) {
+        let name = row["file"].as_str().unwrap();
+        copy_verified(&old, row, stage.file(name)?)?;
+        if name.ends_with(".json") {
+            stage.check_report(&tape, name)?;
+        }
+    }
+    let name = format!("review{:02}.json", count + 1);
+    let (size, sha) = stage.write_json(&name, settings, REPORT_LIMIT)?;
+    let pairs = settings["preview"]["pairs"].as_array().unwrap().len();
+    tape["experiment"]["history"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "variant":variant,"parent":id,"pairs":pairs,"file":name,"bytes":size,"sha256":sha
+        }));
+    finish(stage, tape)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn sample(root: &Path) -> Result<Value> {
+        let source = root.join("master.mov");
+        let b1 = root.join("first.mp4");
+        let b2 = root.join("second.webm");
+        fs::write(&source, b"master")?;
+        fs::write(&b1, b"small")?;
+        fs::write(&b2, b"large")?;
+        ingest(&root.join("shelf"), "Test", &source, &[b1, b2])
+    }
+
+    fn settings() -> Value {
+        json!({"sides":["a","b"],"startMs":[1000,0],"lengthMs":1000,
+          "preview":{"timesUs":[[1000000,1100000,1200000,1300000],[0,100000,300000]],
+          "pairs":[[0,0],[1,1],[3,2]],"skipped":[false,false],"partial":[false,false],
+          "truncated":[false,false],"seek":false},
+          "experiment":{"rates":[500,1200],"mse":3.25,"pairIndex":2,"distance":5}})
+    }
+
+    fn measured(dir: &Path) -> Result<()> {
+        let p = dir.join("Tape.json");
+        let mut d: Value = serde_json::from_slice(&fs::read(&p)?)?;
+        d["settings"] = settings();
+        d["decks"][0]["label"] = json!("private tag");
+        fs::write(p, serde_json::to_vec(&d)?)?;
+        Ok(())
+    }
+
+    #[test]
+    fn reopen_preserves_track_order_cues_and_unpaired_picture() -> Result<()> {
+        let tmp = tempdir()?;
+        let dir = tmp.path();
+        let base = sample(dir)?;
+        let id = base["id"].as_str().unwrap();
+        let root = dir.join("shelf");
+        let before = dir.join("first");
+        let original = open_pair(&root, id, "VB02", &before)?;
+        assert_eq!(original["recipe"], Value::Null);
+        assert_eq!(original["history"], json!([]));
+        assert_eq!(fs::read(before.join("B.webm"))?, b"large");
+        assert!(record(&root, id, "VB02", &before).is_err());
+        measured(&before)?;
+        assert!(record(&root, id, "VB01", &before).is_err());
+        let saved = record(&root, id, "VB02", &before)?;
+        let next = saved["id"].as_str().unwrap();
+        assert_ne!(id, next);
+        assert_eq!(verify(&root, id)?, base);
+        assert_eq!(verify(&root, next)?, saved);
+        assert!(open_media(&root, next, "review01.json").is_err());
+        assert!(open_pair(&root, next, "VB02", &before).is_err());
+        fs::remove_dir_all(before)?;
+        let out = dir.join("later");
+        let receipt = open_pair(&root, next, "VB02", &out)?;
+        assert_eq!(
+            receipt["history"],
+            json!([{"parent":id,"variant":"VB02","pairs":3}])
+        );
+        assert_eq!(
+            receipt["tracks"][1]["sha256"],
+            base["variants"][1]["sha256"]
+        );
+        assert_eq!(
+            receipt,
+            serde_json::from_slice::<Value>(&fs::read(out.join("Review.json"))?)?
+        );
+        let bytes = fs::read(out.join("Tape.json"))?;
+        assert_eq!(
+            receipt["tape_sha256"],
+            format!("{:x}", Sha256::digest(&bytes))
+        );
+        let pair: Value = serde_json::from_slice(&bytes)?;
+        assert!(!pair.to_string().contains("private tag"));
+        assert_eq!(pair["settings"], settings());
+        let other = dir.join("different");
+        open_pair(&root, next, "VB01", &other)?;
+        let other_pair: Value = serde_json::from_slice(&fs::read(other.join("Tape.json"))?)?;
+        assert!(other_pair["settings"].get("preview").is_none());
+        measured(&other)?;
+        let third = record(&root, next, "VB01", &other)?;
+        let last = third["id"].as_str().unwrap();
+        assert_eq!(history(&third).len(), 2);
+        assert_eq!(history(&third)[1]["parent"], next);
+        assert_eq!(verify(&root, last)?, third);
+        open_pair(&root, last, "VB02", &dir.join("again"))?;
+        assert_eq!(fs::read(dir.join("again/Tape.json"))?, bytes);
+        Ok(())
+    }
+
+    #[test]
+    fn corrupt_reports_and_unrelated_decks_do_not_publish() -> Result<()> {
+        let tmp = tempdir()?;
+        let dir = tmp.path();
+        let base = sample(dir)?;
+        let id = base["id"].as_str().unwrap();
+        let root = dir.join("shelf");
+        let out = dir.join("pair");
+        open_pair(&root, id, "VB01", &out)?;
+        measured(&out)?;
+        fs::write(out.join("B.mp4"), b"large")?;
+        assert!(record(&root, id, "VB01", &out).is_err());
+        fs::write(out.join("B.mp4"), b"small")?;
+        let tape = record(&root, id, "VB01", &out)?;
+        let saved = tape["id"].as_str().unwrap();
+        let file = root.join(saved).join("review01.json");
+        let mut bytes = fs::read(&file)?;
+        bytes[0] ^= 1;
+        fs::write(&file, &bytes)?;
+        assert!(verify(&root, saved).is_err());
+        let failed = dir.join("reopen");
+        assert!(open_pair(&root, saved, "VB01", &failed).is_err());
+        assert!(!failed.exists());
+        assert!(record(&root, saved, "VB01", &out).is_err());
+        assert_eq!(fs::read_dir(&root)?.count(), 2);
+        let mut doc = tape;
+        doc.as_object_mut().unwrap().remove("id");
+        validate_manifest(&doc)?;
+        for (k, v) in [
+            ("file", json!("../outside")),
+            ("variant", json!("VB03")),
+            ("parent", json!("bad")),
+            ("pairs", json!(16_001)),
+        ] {
+            let mut altered = doc.clone();
+            altered["experiment"]["history"][0][k] = v;
+            assert!(validate_manifest(&altered).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn refuse_extra_fields_and_invalid_pair_evidence() {
+        for (key, value) in [
+            ("url", json!("ignored")),
+            ("timesUs", json!([[3, 1], [0]])),
+            ("pairs", json!([[0, 0], [1, 0], [3, 2]])),
+            ("pairs", json!([[4, 2]])),
+            ("seek", json!(true)),
+            ("partial", json!([true, false])),
+        ] {
+            let mut s = settings();
+            s["preview"][key] = value;
+            assert!(!settings_ok(&s), "{key}");
+        }
+        let mut unpaired = settings();
+        unpaired.as_object_mut().unwrap().remove("experiment");
+        unpaired["preview"]["pairs"] = json!([]);
+        assert!(settings_ok(&unpaired));
+        let mut v = json!({"crf":20,"preset":"fast","codec":"libx265","width":320,"height":240,
+            "audio_kbps":128,"fps":"30000/1001","pixel_format":"yuv422p10le"});
+        assert!(variant_ok(&v));
+        v["path"] = json!("ignored");
+        assert!(!variant_ok(&v));
+    }
+}

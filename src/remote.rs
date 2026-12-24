@@ -121,15 +121,13 @@ async fn create(store: &dyn ObjectStore, key: &Key, body: Bytes) -> Result<()> {
 
 fn members(tape: &Value) -> impl Iterator<Item = (&str, &str, u64)> {
     // Both callers validate the complete schema before deriving any paths.
-    std::iter::once(&tape["master"])
-        .chain(tape["variants"].as_array().unwrap())
-        .map(|v| {
-            (
-                v["file"].as_str().unwrap(),
-                v["sha256"].as_str().unwrap(),
-                v["bytes"].as_u64().unwrap(),
-            )
-        })
+    archive::members(tape).map(|v| {
+        (
+            v["file"].as_str().unwrap(),
+            v["sha256"].as_str().unwrap(),
+            v["bytes"].as_u64().unwrap(),
+        )
+    })
 }
 
 fn part(base: &Key, sha: &str, offset: u64) -> Key {
@@ -146,7 +144,7 @@ async fn upload(store: &dyn ObjectStore, root: &Path, id: &str, base: &Key) -> R
         return Err("Only original TapeDeck manifests can be saved".into());
     }
     for (file, sha, size) in members(&tape) {
-        let mut source = archive::open_media(root, id, file)?;
+        let mut source = archive::open_member(root, id, file)?;
         let mut digest = Sha256::new();
         let mut offset = 0;
         while offset < size {
@@ -197,6 +195,9 @@ async fn download(store: &dyn ObjectStore, root: &Path, id: &str, base: &Key) ->
             return Err("Recording differs from the pinned tape manifest".into());
         }
         out.sync_all()?;
+        if file.ends_with(".json") {
+            stage.check_report(&tape, file)?;
+        }
     }
     let mut file = stage.file("tape.json")?;
     file.write_all(&manifest)?;

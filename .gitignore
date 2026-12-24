@@ -28,3 +28,5 @@ Tape.json
 tape.json
 Queue.json
 sweep.json
+Review.json
+review[0-9][0-9].json

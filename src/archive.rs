@@ -28,6 +28,9 @@ const FORMATS: &[&str] = &["mp4", "mov", "ts", "webm", "mkv"];
 #[path = "queue.rs"]
 mod queue;
 pub use queue::import_queue;
+#[path = "review.rs"]
+mod review;
+pub use review::{open_pair, record};
 
 pub(crate) fn valid_id(id: &str) -> bool {
     id.len() == 64
@@ -226,8 +229,12 @@ impl<'a> Stage<'a> {
         if !valid_id(id) || self.committed {
             return Err("Invalid tape ID or completed stage".into());
         }
+        self.publish_as(id.as_ref())
+    }
+
+    fn publish_as(&mut self, name: &OsStr) -> Result<()> {
         self.dir.sync_all()?;
-        promote(self.root, &self.name, &CString::new(id)?)?;
+        promote(self.root, &self.name, &component(name)?)?;
         self.committed = true;
         self.root.sync_all()?;
         Ok(())
@@ -274,6 +281,9 @@ pub fn ingest(root: &Path, title: &str, master: &Path, variants: &[PathBuf]) -> 
 fn finish(mut stage: Stage<'_>, mut tape: Value) -> Result<Value> {
     validate_manifest(&tape)?;
     let raw = serde_json::to_vec(&tape)?;
+    if raw.len() as u64 > LIMIT {
+        return Err("Tape manifest too large".into());
+    }
     let id = format!("{:x}", Sha256::digest(&raw));
     let mut manifest = stage.file(MANIFEST)?;
     manifest.write_all(&raw)?;
@@ -290,7 +300,10 @@ pub(crate) fn validate_manifest(tape: &Value) -> Result<()> {
         queue::validate(receipt, variants.len())?;
     }
     if tape["schema"] != SCHEMA
-        || tape.as_object().map(|v| v.len()) != Some(4 + usize::from(queue.is_some()))
+        || tape.as_object().map(|v| v.len())
+            != Some(
+                4 + usize::from(queue.is_some()) + usize::from(tape.get("experiment").is_some()),
+            )
         || !tape["title"].as_str().is_some_and(valid_title)
         || variants.len() > 16
     {
@@ -312,7 +325,13 @@ pub(crate) fn validate_manifest(tape: &Value) -> Result<()> {
             return Err("Invalid tape member".into());
         }
     }
-    Ok(())
+    review::validate(tape)
+}
+
+pub(crate) fn members(tape: &Value) -> impl Iterator<Item = &Value> {
+    std::iter::once(&tape["master"])
+        .chain(tape["variants"].as_array().unwrap())
+        .chain(review::history(tape))
 }
 
 fn inspect(
@@ -335,7 +354,7 @@ fn inspect(
     let mut tape: Value = serde_json::from_slice(&raw)?;
     validate_manifest(&tape)?;
     let mut selected = None;
-    for item in std::iter::once(&tape["master"]).chain(tape["variants"].as_array().unwrap()) {
+    for item in members(&tape) {
         let name = item["file"].as_str().unwrap();
         let bytes = item["bytes"].as_u64().unwrap();
         let sha = item["sha256"].as_str().unwrap();
@@ -344,7 +363,9 @@ fn inspect(
             return Err("Tape member size mismatch".into());
         }
         if full {
-            if transfer(file, None)?.1 != sha {
+            if name.ends_with(".json") {
+                review::read_settings(file, item)?;
+            } else if transfer(file, None)?.1 != sha {
                 return Err("Tape member digest mismatch".into());
             }
         } else if wanted == Some(name) {
@@ -361,6 +382,13 @@ pub fn verify(root: &Path, id: &str) -> Result<Value> {
 
 /// Only declared members may be streamed. Call verify for full byte comparison.
 pub fn open_media(root: &Path, id: &str, file: &str) -> Result<File> {
+    if file.ends_with(".json") {
+        return Err("Choose a media file".into());
+    }
+    open_member(root, id, file)
+}
+
+pub(crate) fn open_member(root: &Path, id: &str, file: &str) -> Result<File> {
     inspect(&directory(root, false)?, id, false, Some(file))?
         .1
         .ok_or_else(|| "Unknown tape member".into())
