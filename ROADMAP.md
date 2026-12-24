@@ -1,0 +1,20 @@
+# TapeDeck in Perception Studio
+
+[Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [Run TapeDeck](README.md) · [Test it](CONTRIBUTING.md)
+
+## 0.3 · One library for a complete experiment
+
+- [x] Build the native Rust library, local playback server and WebAssembly title search.
+- [x] Import and verify the master and all variants from one VideoBench queue export. Switch versions at the correct time for an excerpt.
+- [x] Save and restore a verified tape using private MinIO or S3 storage. Resume incomplete saves.
+- [ ] Store recipes, reports, tracks and history alongside the verified media. Reopen an exact comparison from VideoBench.
+- [ ] Show queue status, cancellation and recovery. Confirm that four variants from two workers survive a worker restart without duplicate results.
+- [ ] Connect the standalone library to the suite's web, desktop and container workflows. Keep existing storage intact.
+
+## 0.4 · Frame review
+
+Open a saved experiment at a matched frame or gap in VideoBench. Keep presentation time separate from the alignment engine's verdict.
+
+## 0.5 · Public readiness
+
+Verify installation, backup, restore and upgrades on a clean library and an existing one. Document access and recovery before distributing the suite.

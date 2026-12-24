@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: MIT
+//! Read VideoBench queue exports through the immutable archive's staging area.
+//! Only the two pins and master-relative timing survive import. A recipe never
+//! becomes a command and no filename in a receipt is used for a filesystem lookup.
+use super::*;
+
+const MAX_SECONDS: u64 = 2_147_483_647;
+
+pub(super) fn validate(receipt: &Value, count: usize) -> Result<()> {
+    let duration = &receipt["seconds"];
+    if !(1..=6).contains(&count)
+        || receipt.as_object().map(|o| o.len()) != Some(4)
+        || !receipt["sha256"].as_str().is_some_and(valid_id)
+        || !receipt["sweep_sha256"].as_str().is_some_and(valid_id)
+        || !matches!(receipt["start_seconds"].as_u64(), Some(0..=MAX_SECONDS))
+        || !(duration == "end" || matches!(duration.as_u64(), Some(1..=MAX_SECONDS)))
+    {
+        return Err("Invalid queue receipt or master interval".into());
+    }
+    Ok(())
+}
+
+fn pinned(dir: &File, name: &str, pin: &str, limit: u64) -> Result<Value> {
+    if !valid_id(pin) {
+        return Err(format!("Expected the lowercase SHA-256 for {name}").into());
+    }
+    let mut data = Vec::new();
+    at(dir, name.as_ref(), libc::O_RDONLY)?
+        .take(limit + 1)
+        .read_to_end(&mut data)?;
+    if data.len() as u64 > limit || format!("{:x}", Sha256::digest(&data)) != pin {
+        return Err(format!("{name} differs from the expected queue export").into());
+    }
+    Ok(serde_json::from_slice(&data)?)
+}
+
+fn member(stage: &mut Stage<'_>, export: &File, index: usize, record: &Value) -> Result<Value> {
+    let name = format!("{}.mp4", label(index));
+    let input = match index {
+        0 => "A.mp4",
+        1 => "B.mp4",
+        _ => &name,
+    };
+    let size = record["bytes"].as_u64().ok_or("Missing queue media size")?;
+    let pin = record["sha256"]
+        .as_str()
+        .ok_or("Missing queue media digest")?;
+    let source = at(export, input.as_ref(), libc::O_RDONLY)?;
+    if !valid_id(pin) || size == 0 || source.metadata()?.len() != size {
+        return Err(format!("Invalid digest or incorrect length for {input}").into());
+    }
+    let (bytes, sha) = transfer(source, Some(stage.file(&name)?))?;
+    if bytes != size || pin != sha {
+        return Err(format!("{input} differs from the verified queue receipt").into());
+    }
+    Ok(json!({"file":name,"bytes":bytes,"sha256":sha}))
+}
+
+/// Import an export from tools/queue-tape.py using its separately retained digest.
+pub fn import_queue(root: &Path, title: &str, export: &Path, pin: &str) -> Result<Value> {
+    if !valid_title(title) {
+        return Err("Give the tape a title".into());
+    }
+    let dir = directory(export, false)?;
+    let queue = pinned(&dir, "Queue.json", pin, 1024 * 1024)?;
+    if queue["schema"] != "videobench.queue-tape.v1" {
+        return Err("Expected videobench.queue-tape.v1".into());
+    }
+    let items = queue["variants"]
+        .as_array()
+        .ok_or("Missing queue variants")?;
+    let sweep_pin = queue["sweep_sha256"]
+        .as_str()
+        .ok_or("Missing sweep digest")?;
+    let sweep = pinned(&dir, "sweep.json", sweep_pin, 8192)?;
+    let receipt = json!({
+        "sha256":pin, "sweep_sha256":sweep_pin,
+        "start_seconds":sweep.get("start_seconds").unwrap_or(&json!(0)),
+        "seconds":sweep["seconds"]
+    });
+    validate(&receipt, items.len())?;
+    if sweep["schema"] != "videobench.sweep.v1"
+        || !sweep["variants"]
+            .as_array()
+            .is_some_and(|v| v.len() == items.len() && v.iter().all(Value::is_object))
+        || items
+            .iter()
+            .enumerate()
+            .any(|(i, item)| item["id"] != label(i + 1))
+    {
+        return Err("Expected an ordered queue matching its VideoBench sweep".into());
+    }
+
+    let root = directory(root, true)?;
+    let mut stage = Stage::new(&root)?;
+    let master = member(&mut stage, &dir, 0, &queue["source"])?;
+    let variants = items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| member(&mut stage, &dir, i + 1, item))
+        .collect::<Result<Vec<_>>>()?;
+    finish(
+        stage,
+        json!({"schema":SCHEMA,"title":title,"master":master,"variants":variants,"queue":receipt}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn metadata(path: &Path, data: &Value) -> Result<String> {
+        let mut bytes = serde_json::to_vec(data)?;
+        bytes.push(b'\n');
+        fs::write(path, &bytes)?;
+        Ok(format!("{:x}", Sha256::digest(bytes)))
+    }
+
+    fn fixture(dir: &Path) -> Result<Value> {
+        fs::create_dir(dir)?;
+        let sweep = json!({"schema":"videobench.sweep.v1","start_seconds":7,"seconds":3,
+            "variants":[{"preset":"fast","crf":18},{"preset":"fast","crf":24}]});
+        let hash = metadata(&dir.join("sweep.json"), &sweep)?;
+        let media = |name: &str, data: &[u8]| -> Result<Value> {
+            fs::write(dir.join(name), data)?;
+            Ok(json!({"sha256":format!("{:x}",Sha256::digest(data)),"bytes":data.len()}))
+        };
+        let master = media("A.mp4", b"full recording")?;
+        let mut first = media("B.mp4", b"first")?;
+        first["id"] = json!("VB01");
+        let mut second = media("VB02.mp4", b"second")?;
+        second["id"] = json!("VB02");
+        Ok(
+            json!({"schema":"videobench.queue-tape.v1","sweep_sha256":hash,
+            "source":master,"variants":[first,second]}),
+        )
+    }
+
+    #[test]
+    fn imports_all_media_and_preserves_only_the_pins_and_cues() -> Result<()> {
+        let tmp = tempdir()?;
+        let root = tmp.path().join("library");
+        let export = tmp.path().join("export");
+        let mut queue = fixture(&export)?;
+        // Even a pinned, extraneous path must never override the fixed filenames.
+        queue["variants"][0]["file"] = json!("../do-not-use.mp4");
+        let pin = metadata(&export.join("Queue.json"), &queue)?;
+        let tape = import_queue(&root, "Example", &export, &pin)?;
+        let id = tape["id"].as_str().unwrap();
+        assert_eq!(verify(&root, id)?, tape);
+        assert_eq!(
+            tape["queue"],
+            json!({"sha256":pin,"sweep_sha256":queue["sweep_sha256"],
+            "start_seconds":7,"seconds":3})
+        );
+        assert_eq!(fs::read(root.join(id).join("VB01.mp4"))?, b"first");
+        assert_eq!(fs::read(root.join(id).join("VB02.mp4"))?, b"second");
+        assert!(!tape.to_string().contains("do-not-use"));
+        assert!(import_queue(&root, "Example", &export, &pin).is_err());
+        assert_eq!(fs::read_dir(&root)?.count(), 1);
+        let mut manifest = tape.clone();
+        manifest.as_object_mut().unwrap().remove("id");
+        validate_manifest(&manifest)?;
+        for (key, value) in [
+            ("seconds", json!(0)),
+            ("start_seconds", json!(-1)),
+            ("sha256", json!("bad")),
+            ("sweep_sha256", json!(null)),
+            ("path", json!("extra")),
+        ] {
+            let mut invalid = manifest.clone();
+            invalid["queue"][key] = value;
+            assert!(validate_manifest(&invalid).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn bad_pin_order_or_damaged_variant_never_publishes() -> Result<()> {
+        let tmp = tempdir()?;
+        let root = tmp.path().join("library");
+        fs::create_dir(&root)?;
+        let export = tmp.path().join("export");
+        let mut queue = fixture(&export)?;
+        let pin = metadata(&export.join("Queue.json"), &queue)?;
+        let rejected = |pin: &str| -> Result<()> {
+            assert!(import_queue(&root, "Bad export", &export, pin).is_err());
+            assert_eq!(fs::read_dir(&root)?.count(), 0);
+            Ok(())
+        };
+        rejected(&"0".repeat(64))?;
+        fs::write(export.join("VB02.mp4"), b"damage")?; // same byte count
+        rejected(&pin)?;
+        fs::write(export.join("VB02.mp4"), b"cut")?;
+        rejected(&pin)?;
+        fs::write(export.join("VB02.mp4"), b"second")?;
+        queue["variants"][1]["id"] = json!("VB01");
+        rejected(&metadata(&export.join("Queue.json"), &queue)?)?;
+        queue["variants"][1]["id"] = json!("VB02");
+        let updated = metadata(&export.join("Queue.json"), &queue)?;
+        let hash = metadata(
+            &export.join("sweep.json"),
+            &json!({
+                "schema":"videobench.sweep.v1","seconds":"end",
+                "variants":[{"preset":"fast","crf":18},{"preset":"fast","crf":24}]
+            }),
+        )?;
+        rejected(&updated)?;
+        queue["sweep_sha256"] = json!(hash);
+        let pin = metadata(&export.join("Queue.json"), &queue)?;
+        let full = import_queue(&root, "Whole", &export, &pin)?;
+        assert_eq!(full["queue"]["start_seconds"], 0);
+        assert_eq!(full["queue"]["seconds"], "end");
+        Ok(())
+    }
+}

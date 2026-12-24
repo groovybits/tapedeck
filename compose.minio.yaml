@@ -1,0 +1,25 @@
+# Isolated opt-in service. Only paths to a separate secrets directory go through Compose.
+services:
+  minio:
+    build:
+      context: .
+      dockerfile: Dockerfile.minio
+    secrets:
+      - tapedeck_root_user
+      - tapedeck_root_password
+    environment:
+      MINIO_UPDATE: "off"
+      MINIO_BROWSER: "off"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:${TAPEDECK_MINIO_PORT:-19070}:9000"
+    volumes:
+      - studio-tapedeck-dev:/data
+secrets:
+  tapedeck_root_user:
+    file: "${TAPEDECK_MINIO_SECRETS_DIR:?Set a private directory outside the checkout}/root-user"
+  tapedeck_root_password:
+    file: "${TAPEDECK_MINIO_SECRETS_DIR:?Set a private directory outside the checkout}/root-password"
+volumes:
+  studio-tapedeck-dev:

@@ -1,0 +1,30 @@
+# Rust builds and local libraries
+/target/
+/library/
+/recordings/
+/restored/
+/exports/
+# Developer configuration, secrets and generated material
+.env*
+*.pem
+*.key
+*.log
+*.tmp
+.DS_Store
+root-user
+root-password
+/secrets/
+# Never track recordings or local manifests
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.[tT][sS]
+*.m2ts
+*.m3u8
+*.mkv
+*.webm
+*.mxf
+*.m4s
+Tape.json
+tape.json
+Queue.json
+sweep.json
