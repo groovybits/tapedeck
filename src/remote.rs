@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::{
     env,
     error::Error,
-    io::{Read, Write},
+    io::{Read, Seek, Write},
     path::Path,
 };
 
@@ -142,6 +142,34 @@ fn part(base: &Key, sha: &str, offset: u64) -> Key {
         .child((offset / PART).to_string())
 }
 
+// A changed chunk must never claim an immutable key. For a multipart
+// recording, pin the running hash at each boundary on the same file handle.
+// Verify the complete pass against the manifest before writing any part.
+// The final checkpoint is already in the manifest. Single-part members
+// need no extra pass. Retained digests cost 4 KiB per GiB of media.
+fn checkpoints(source: &mut (impl Read + Seek), size: u64, sha: &str) -> Result<Vec<[u8; 32]>> {
+    let mut checks = Vec::new();
+    if size > PART {
+        let mut digest = Sha256::new();
+        let mut buffer = vec![0; PART as usize];
+        let mut remaining = size;
+        while remaining > 0 {
+            let n = PART.min(remaining);
+            source.read_exact(&mut buffer[..n as usize])?;
+            digest.update(&buffer[..n as usize]);
+            remaining -= n;
+            if remaining > 0 {
+                checks.push(digest.clone().finalize().into());
+            }
+        }
+        if format!("{:x}", digest.finalize()) != sha {
+            return Err("Recording changed during save".into());
+        }
+        source.rewind()?;
+    }
+    Ok(checks)
+}
+
 async fn upload(store: &dyn ObjectStore, root: &Path, id: &str, base: &Key) -> Result<()> {
     let mut tape = archive::verify(root, id)?;
     tape.as_object_mut().unwrap().remove("id");
@@ -151,6 +179,7 @@ async fn upload(store: &dyn ObjectStore, root: &Path, id: &str, base: &Key) -> R
     }
     for (file, sha, size) in members(&tape) {
         let mut source = archive::open_member(root, id, file)?;
+        let mut checks = checkpoints(&mut source, size, sha)?.into_iter();
         let mut digest = Sha256::new();
         let mut offset = 0;
         while offset < size {
@@ -158,10 +187,19 @@ async fn upload(store: &dyn ObjectStore, root: &Path, id: &str, base: &Key) -> R
             let mut buffer = vec![0; n as usize];
             source.read_exact(&mut buffer)?;
             digest.update(&buffer);
+            let current = digest.clone().finalize();
+            let valid = if offset + n == size {
+                format!("{current:x}") == sha
+            } else {
+                checks.next().as_ref().map(|v| &v[..]) == Some(&current[..])
+            };
+            if !valid {
+                return Err("Recording changed during save".into());
+            }
             create(store, &part(base, sha, offset), buffer.into()).await?;
             offset += n;
         }
-        if source.metadata()?.len() != size || format!("{:x}", digest.finalize()) != sha {
+        if source.metadata()?.len() != size {
             return Err("Recording changed during save".into());
         }
     }
@@ -358,6 +396,48 @@ mod tests {
         ] {
             assert!(endpoint(s).is_err());
         }
+    }
+
+    #[test]
+    fn edited_part_never_claims_its_immutable_key() -> Result<()> {
+        use object_store::limit::LimitStore;
+        use std::future::Future;
+        use std::os::unix::fs::FileExt;
+        use std::task::{Context, Waker};
+
+        run(async {
+            let local = tempfile::tempdir()?;
+            let input = local.path().join("test.ts");
+            fs::File::create(&input)?.set_len(2 * PART + 1)?;
+            let tape = archive::ingest(local.path(), "Three parts", &input, &[])?;
+            let id = tape["id"].as_str().unwrap();
+            let sha = tape["master"]["sha256"].as_str().unwrap();
+            let base = location("test", id)?;
+            let store = LimitStore::new(InMemory::new(), 1);
+
+            // Hold the only request slot. The first PUT waits after verification,
+            // so the next part can change without relying on timers or threads.
+            let gate = Key::from("gate");
+            store.put(&gate, Bytes::from_static(b"hold").into()).await?;
+            let permit = store.get(&gate).await?;
+            let mut save = Box::pin(upload(&store, local.path(), id, &base));
+            let mut cx = Context::from_waker(Waker::noop());
+            assert!(save.as_mut().poll(&mut cx).is_pending());
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .open(local.path().join(id).join("master.ts"))?;
+            file.write_all_at(&[1], PART)?;
+            drop(permit);
+            assert!(save.await.is_err());
+            assert_eq!(store.head(&part(&base, sha, 0)).await?.size, PART);
+            assert!(store.head(&part(&base, sha, PART)).await.is_err());
+            assert!(store.head(&base.child("tape.json")).await.is_err());
+
+            file.write_all_at(&[0], PART)?;
+            upload(&store, local.path(), id, &base).await?;
+            assert_eq!(store.head(&part(&base, sha, PART)).await?.size, PART);
+            Ok(())
+        })
     }
 
     #[test]

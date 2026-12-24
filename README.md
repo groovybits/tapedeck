@@ -2,7 +2,7 @@
 
 Keep a master recording and its encodes together. Reopen a tape, switch between versions at the same elapsed time and see which files went into the experiment. Use [VideoBench](https://ensomnia.net/lab/videobench/) for frame matching, transport analysis and quality measurements.
 
-**0.5.0 for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
+**Source 0.5.1 for macOS and Linux.** [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md) · [TapeDeck roadmap](ROADMAP.md)
 
 Rust owns the catalog, disk access, streaming, verification and optional S3 transfers. Rust compiled to WebAssembly handles title search in the viewer. The browser uses its own media decoder. The library works offline.
 
@@ -90,6 +90,8 @@ docker run --rm --network none -v "$PWD/library:/library:ro" tapedeck:local list
 ```
 
 Podman accepts the same build and run arguments. The container defaults to UID 65532. For private folders use the library owner's UID and GID, for example `--user "$(id -u):$(id -g)"`, with appropriate user namespace mapping. On Linux use host networking to serve through the host loopback interface. A forwarded port alone cannot reach a loopback listener inside an isolated container. On macOS run the viewer natively.
+
+If a file changes during a save, verify the original tape before you retry. TapeDeck checks every part before upload and preserves any complete backup. See [backup recovery](docs/native-storage.md#integrity-and-recovery) for help with interrupted transfers and conflicting parts.
 
 For a separate development MinIO service, follow the [private file setup](docs/native-storage.md#optional-development-minio) for `root-user` and `root-password` outside the checkout. Set `TAPEDECK_MINIO_SECRETS_DIR` to that directory. Run `docker compose -f compose.minio.yaml up -d --build`. The API binds to 127.0.0.1 on port 19070 by default. Use your preferred S3 administration tool to create a private bucket and a dedicated client account. Follow [private storage setup](docs/native-storage.md). This service has its own volume. Never point it at an existing data directory.
 
