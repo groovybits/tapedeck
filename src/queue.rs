@@ -73,7 +73,11 @@ pub fn import_queue(root: &Path, title: &str, export: &Path, pin: &str) -> Resul
     if [&queue, &queue["source"]]
         .into_iter()
         .chain(items)
-        .any(|entry| entry.get("vmaf").is_some() || entry["settings"].get("vmaf").is_some())
+        .any(|entry| {
+            ["vmaf", "vmaf_graph"]
+                .iter()
+                .any(|key| entry.get(*key).is_some() || entry["settings"].get(*key).is_some())
+        })
     {
         return Err("Queue metadata cannot include VMAF evidence".into());
     }
@@ -264,6 +268,12 @@ mod tests {
         rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
         let mut misplaced = queue.clone();
         misplaced["variants"][0]["vmaf"] = json!({});
+        rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
+        let mut misplaced = queue.clone();
+        misplaced["variants"][0]["settings"] = json!({"vmaf_graph":{}});
+        rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
+        let mut misplaced = queue.clone();
+        misplaced["source"]["vmaf_graph"] = Value::Null;
         rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
         assert_eq!(metadata(&export.join("Queue.json"), &queue)?, pin);
         fs::write(export.join("VB02.mp4"), b"damage")?; // same byte count

@@ -18,14 +18,14 @@ The [open command](../README.md#reopen-a-measured-comparison) creates a new priv
 | --- | --- |
 | `A.mp4` | Verified master, including any material before the encoded excerpt |
 | `B.mp4` | Verified selected encode |
-| `Tape.json` | VideoBench A/B manifest, deck SHA-256 and sizes, start milliseconds, optional length, selected preview and any full-file VMAF results for this track |
+| `Tape.json` | VideoBench A/B manifest, deck SHA-256 and sizes, start milliseconds, optional length, optional preview, full-file VMAF summary and optional graph rows for this track |
 | `Review.json` | `ensomnia.review.v2` receipt with the source tape ID, selected variant ID, selected review ID when present, SHA-256 of the exact Tape.json bytes, recipe, all track readbacks and review history |
 
 The actual extensions follow the library files. The supported set is MP4, MOV and WebM. The browser pair reader has a 256 MiB limit per recording. The manifest uses the existing VideoBench `groovy-tape/1` interchange format. No background service or upload is needed.
 
 ## Which review opens
 
-`tapedeck reviews` lists one variant’s saved results in recording order. The read-only viewer requests the same summaries when you expand that track. This avoids loading every report when opening the library. A summary gives the sample totals, cue times, length and capture warnings. The loopback endpoint omits raw pair arrays and private paths. The viewer hides the export command if verification fails. A null summary means the selected report could not be verified. Run `tapedeck verify` before relying on that library.
+`tapedeck reviews` lists one variant’s saved results in recording order. The read-only viewer requests the same summaries when you expand that track. This avoids loading every report when opening the library. A summary gives cue times and length, plus any preview sample totals, capture warnings and full-file VMAF scores. The loopback endpoint omits raw pair arrays, graph rows and private paths. The viewer hides the export command if verification fails. A null summary means the selected report could not be verified. Run `tapedeck verify` before relying on that library.
 
 `review_id` identifies a recording event. It binds the parent tape ID, position in history, variant, master and encode digests and saved report digest. Two successive saves of the same readings have distinct IDs. IDs stay stable when a later revision is restored into a new library. Selection uses the entire ID and checks the requested tape and track. A review with zero pairs remains a measurement. The selected ID appears in both the hashed `Tape.json` and the v2 receipt. The two values must agree, even if two reviews have the same pair count. `selected_review_id` is null only for a pair with no recorded review. Earlier v1 exports used the most recent review of the chosen variant.
 
@@ -33,20 +33,44 @@ The actual extensions follow the library files. The supported set is MP4, MOV an
 
 ## Which evidence survives
 
-`tapedeck record` takes a saved, measured A/B folder. It rehashes both clips and compares their lengths and hashes against the selected library members. It rejects inconsistent deck order, a different recording, invalid sample indices or a missing preview. It retains both ordered arrays of microsecond timestamps and the index pairs into those arrays. A timestamp absent from a pair stays unpaired. This alone cannot tell whether a picture was lost on the network. The seek, skipped, partial and truncated flags remain part of the record. A two-rate experiment, if present, retains its selected pair, rates, distance and measured error.
+`tapedeck record` takes a saved, measured A/B folder. It rehashes both clips and compares their lengths and hashes against the selected library members. It rejects inconsistent deck order, a different recording, invalid indices or a folder with neither a preview nor a full-file score. See [Save from browser VideoBench](../README.md#save-from-browser-videobench) for the automatic and manual analysis controls.
 
-The new revision includes the complete recordings, previous reviews, new review and parent ID. Select the new ID to reopen the latest result. Each variant retains a separate last review. The prior revision is unchanged. A revision supports up to 64 reviews, each with up to 16,000 samples per side and 16,000 ordered pairs. The A/B manifest is limited to 4 MiB. The library index and exchange receipt each fit within 64 KiB.
+A preview retains both ordered arrays of microsecond timestamps and the index pairs into those arrays. A timestamp absent from a pair stays unpaired. This alone cannot tell whether a picture was lost on the network. The seek, skipped, partial and truncated flags remain part of the record. A two-rate experiment, if present, retains its selected pair, rates, distance and measured error.
+
+The new revision includes the complete recordings, previous reviews, new review and parent ID. Select the new ID to reopen the latest result. Each variant retains a separate last review. The prior revision is unchanged. A revision supports up to 64 reviews, each with up to 16,000 samples per side and 16,000 ordered pairs. Each stored review and each exported `Tape.json` is limited to 4 MiB including any graph. The library index and exchange receipt each fit within 64 KiB.
 
 The read-only local viewer shows summary counts and recipe details. It never serves the numeric report files through the media endpoint. Run `tapedeck verify` for full integrity checks and [save a private copy](native-storage.md) to keep a revision off the local disk. A remote save of one revision includes its declared reports and recording bytes. Keep separate backups of any previous revision IDs you plan to reopen independently.
 
 ## Full-file VMAF
 
-A measured VideoBench pair can include `settings.vmaf` with schema `videobench.vmaf.v1`. Save a completed VMAF result directly, or include a preview with samples from both decks. The viewer distinguishes **Preview not run** from an actual preview with zero matches. A pair-specific experiment still requires its preview. The offline run covers the complete A and B files, including any master material outside the preview cues. For example, a two-second preview can accompany a much longer offline measurement. Its frame counts and scores say nothing about preview coverage or the timestamp of a particular picture.
+A measured VideoBench pair can include `settings.vmaf` with schema `videobench.vmaf.v1`. Save a completed VMAF result directly, or include a preview with samples from both decks. For a VMAF-only review, `preview` can be absent or null. The history index counts preview pairs only, so its count is zero. The viewer distinguishes **Preview not run** from a completed preview with zero matches. A pair-specific experiment still requires its preview. The offline run covers the complete A and B files, including any master material outside the preview cues. For example, a two-second preview can accompany a much longer offline measurement. Its frame counts and scores say nothing about preview coverage or the timestamp of a particular picture.
 
 The viewer shows the full-file frame counts, scored frame count, target size, signal and mean scores for NEG, v1 and legacy. Each mean is stored as an integer in thousandths and covers only scored frames. Check which sides assumed BT.709. **HLG code values are diagnostic only. They cannot predict HDR viewing quality.** A dash means that review has no saved value. Older reviews keep their existing preview and omit this section when neither column has scores.
 
 An `identity` kernel means the Mac command-line tool scored the files without scaling. TapeDeck accepts this only for `videobench-mac-vmaf/2` at 1920 × 1080 in `yuv420p`, with at most 64 frames per file. Both inputs must declare BT.709 explicitly.
 
-TapeDeck checks the two ordered source digests against the master and selected variant at record, read, verification and restore. An optional non-null `review_id` must belong to that track on this tape. Only complete file decks qualify. A queue, a live input, a proxy or a selected transport-stream program cannot carry the measurement. Omit `vmaf` when absent. Explicit null, unexpected fields and mismatched media fail validation. The local summary omits VMAF source digests, model identifiers and software versions. The archived summary retains the exact models, versions, pixel format and scaling kernel. Individual VMAF picture rows and graphs are outside this summary. TapeDeck checks the saved evidence without running a decoder or recomputing scores.
+TapeDeck checks the two ordered source digests against the master and selected variant at record, read, verification and restore. An optional non-null `review_id` must belong to that track on this tape. Only complete file decks qualify. A queue, a live input, a proxy or a selected transport-stream program cannot carry the measurement. Omit `vmaf` when absent. Explicit null, unexpected fields and mismatched media fail validation. The local summary omits VMAF source digests, model identifiers and software versions. The archived summary retains the exact models, versions, pixel format and scaling kernel. Queue imports reject `vmaf` and `vmaf_graph` on the queue, source or variant, including their direct `settings` objects.
+
+### Saved quality graphs
+
+A review may store `settings.vmaf_graph` alongside a valid `settings.vmaf`. In VideoBench, open the saved tape and choose **View saved graphs** in **Report** to inspect the scored pairs or export CSV. A review without graph rows still opens with its saved summary. The TapeDeck viewer shows summaries only.
+
+The graph object has exactly three fields.
+
+| Field | Required content |
+| --- | --- |
+| `schema` | `videobench.vmaf-graph.v1` |
+| `columns` | Metric names in the order below. Exclude frame indices and hash distance. |
+| `rows` | One array per scored pair, in order. Each array is `[a, b, distance, ...metrics]` with one number per column after the first three entries. |
+
+The first ten columns in order are `neg`, `v1`, `legacy`, `psnr_y`, `psnr_cb`, `psnr_cr`, `float_ssim`, `cambi_full_reference`, `cambi_source` and `cambi`. Append any subset of these diagnostics in order, without repeats — `integer_adm2`, `integer_aim`, `integer_vif_scale0`, `integer_vif_scale1`, `integer_vif_scale2`, `integer_vif_scale3`, `integer_motion2`, `integer_motion3`.
+
+TapeDeck checks the following before accepting the graph.
+
+- Each file has 1–4,096 frames. Row count equals `vmaf.scored`, from one through the smaller file count. Zero-based frame indices are integers below the respective `vmaf.counts` values and increase strictly on each side. Gaps stay unscored. Hash distance is an integer from 0 to 64.
+- Every metric is finite and has magnitude at most 10,000. The three VMAF scores must each lie between 0 and 100. For each model, sum in row order, divide by row count and multiply by 1,000. Round to the nearest integer, with ties up. This must equal its `mean_milli` value.
+- Target dimensions are even and each is 180–1,920 pixels. The shorter side is at most 1,080 and the longer side at least 320. Width × height × the larger frame count cannot exceed 943,718,400. The stricter `identity` limits above still apply.
+
+These are archive validation limits. The scorer may have tighter limits. Omit `vmaf_graph` if unavailable. A null, malformed or inconsistent graph fails validation. TapeDeck checks the saved values and their means without decoding the videos or running VMAF again.
 
 [Reproduce the integration test](../CONTRIBUTING.md#check-the-videobench-exchange)

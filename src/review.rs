@@ -257,6 +257,87 @@ fn valid_vmaf(v: &Value, media: [&Value; 2]) -> bool {
         && in_range(&v["scored"], 1, a.min(b))
 }
 
+// A graph is optional evidence for the validated full-file score, independent
+// of any preview. Keep sparse source indices so omitted frames remain gaps.
+const GRAPH_COLUMNS: [&str; 10] = [
+    "neg",
+    "v1",
+    "legacy",
+    "psnr_y",
+    "psnr_cb",
+    "psnr_cr",
+    "float_ssim",
+    "cambi_full_reference",
+    "cambi_source",
+    "cambi",
+];
+const DIAGNOSTICS: [&str; 8] = [
+    "integer_adm2",
+    "integer_aim",
+    "integer_vif_scale0",
+    "integer_vif_scale1",
+    "integer_vif_scale2",
+    "integer_vif_scale3",
+    "integer_motion2",
+    "integer_motion3",
+];
+
+fn valid_vmaf_graph(g: &Value, v: &Value) -> bool {
+    let (Some(columns), Some(rows)) = (g["columns"].as_array(), g["rows"].as_array()) else {
+        return false;
+    };
+    let mut optional = DIAGNOSTICS.into_iter();
+    if g.as_object().map(|o| o.len()) != Some(3)
+        || g["schema"] != "videobench.vmaf-graph.v1"
+        || !columns.starts_with(&GRAPH_COLUMNS.map(Value::from))
+        || !columns[GRAPH_COLUMNS.len()..]
+            .iter()
+            .all(|col| optional.any(|key| col == key))
+        || v["scored"].as_u64() != Some(rows.len() as u64)
+    {
+        return false;
+    }
+    let mut next = [0_u64; 2];
+    let mut sums = [0.0; 3];
+    for row in rows {
+        let Some(fields) = row.as_array().filter(|a| a.len() == columns.len() + 3) else {
+            return false;
+        };
+        for side in 0..2 {
+            let Some(index) = fields[side].as_u64() else {
+                return false;
+            };
+            if index < next[side] || index >= v["counts"][side].as_u64().unwrap() {
+                return false;
+            }
+            next[side] = index + 1;
+        }
+        if !in_range(&fields[2], 0, 64) {
+            return false;
+        }
+        for (i, field) in fields[3..].iter().enumerate() {
+            let Some(x) = field.as_f64() else {
+                return false;
+            };
+            if !x.is_finite() || x.abs() > 10_000.0 {
+                return false;
+            }
+            if i < 3 {
+                if !(0.0..=100.0).contains(&x) {
+                    return false;
+                }
+                sums[i] += x;
+            }
+        }
+    }
+    // The browser sums in row order before scaling the mean. Scores are
+    // nonnegative, so Rust and Math.round agree even on exact half ties.
+    sums.iter().enumerate().all(|(i, sum)| {
+        let mean = (sum / rows.len() as f64 * 1000.0).round() as u64;
+        v["mean_milli"][GRAPH_COLUMNS[i]].as_u64() == Some(mean)
+    })
+}
+
 // The archive index counts preview pairs only. Full-file scores have a
 // separate denominator and can be recorded before any preview is run.
 fn preview_pairs(settings: &Value) -> usize {
@@ -277,11 +358,19 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
             !valid_preview(&s["preview"])
         }
         || s.get("vmaf").is_some_and(|v| !valid_vmaf(v, media))
+        || s.get("vmaf_graph")
+            .is_some_and(|g| !valid_vmaf_graph(g, &s["vmaf"]))
         || !s.as_object().is_some_and(|o| {
             o.keys().all(|k| {
                 matches!(
                     k.as_str(),
-                    "sides" | "startMs" | "lengthMs" | "preview" | "experiment" | "vmaf"
+                    "sides"
+                        | "startMs"
+                        | "lengthMs"
+                        | "preview"
+                        | "experiment"
+                        | "vmaf"
+                        | "vmaf_graph"
                 )
             })
         })
@@ -891,6 +980,99 @@ mod tests {
         ] {
             assert!(!transport_label(name), "{name}");
         }
+    }
+
+    #[test]
+    fn vmaf_graph_preserves_sparse_rows_without_changing_summary() -> Result<()> {
+        let tmp = tempdir()?;
+        let base = sample(tmp.path())?;
+        let id = base["id"].as_str().unwrap();
+        let root = tmp.path().join("shelf");
+        let source = tmp.path().join("source");
+        open_pair(&root, id, "VB01", &source)?;
+        let path = source.join("Tape.json");
+        let mut doc: Value = serde_json::from_slice(&fs::read(&path)?)?;
+        let media = [&doc["decks"][0], &doc["decks"][1]];
+        let mut s = settings();
+        s["preview"] = Value::Null;
+        s["experiment"] = Value::Null;
+        s["vmaf"] = json!({
+            "schema":"videobench.vmaf.v1","scope":"full-files",
+            "engine":"videobench-web-vmaf/2","version":"3.2.1","player":"0.7.0",
+            "source_sha256":[media[0]["sha256"],media[1]["sha256"]],
+            "models":{"neg":"vmaf_v0.6.1neg","v1":"vmaf_v1.0.16_3d0h","legacy":"vmaf_v0.6.1"},
+            "mean_milli":{"neg":1,"v1":93000,"legacy":100000},"counts":[4,5],"scored":2,
+            "target":[640,360],"signal":"bt709","assumed709":[false,false],
+            "kernel":"bicubic","format":"yuv420p"
+        });
+        let expected = summary(s.clone());
+        let mut columns = GRAPH_COLUMNS.to_vec();
+        columns.extend(["integer_aim", "integer_motion3"]);
+        let graph = json!({
+            "schema":"videobench.vmaf-graph.v1","columns":columns,
+            "rows":[
+                [0,1,0,0,92,100,40.12345678901234,44,45,1,0,1,2,-10000,3],
+                [3,4,64,0.001,94,100,39,42,41,0.9,1,2,3,1,10000]
+            ]
+        });
+        s["vmaf_graph"] = graph.clone();
+        assert!(settings_ok(&s, media));
+        assert_eq!(summary(s.clone()), expected);
+        let mut lone = settings();
+        lone["vmaf_graph"] = graph.clone();
+        assert!(!settings_ok(&lone, media));
+        let mut core = s.clone();
+        core["vmaf_graph"]["columns"]
+            .as_array_mut()
+            .unwrap()
+            .truncate(10);
+        for row in core["vmaf_graph"]["rows"].as_array_mut().unwrap() {
+            row.as_array_mut().unwrap().truncate(13);
+        }
+        assert!(settings_ok(&core, media));
+        for (pointer, replacement) in [
+            ("/vmaf_graph", Value::Null),
+            ("/vmaf_graph/schema", json!("unknown")),
+            ("/vmaf_graph/columns/2", json!("neg")),
+            ("/vmaf_graph/columns/10", json!("integer_motion3")),
+            ("/vmaf_graph/columns/11", json!("integer_adm2")),
+            ("/vmaf_graph/columns/11", json!("extra")),
+            ("/vmaf_graph/rows", json!([])),
+            ("/vmaf_graph/rows/1", json!([0, 1, 2])),
+            ("/vmaf_graph/rows/1/0", json!(0)),
+            ("/vmaf_graph/rows/1/1", json!(1)),
+            ("/vmaf_graph/rows/1/0", json!(4)),
+            ("/vmaf_graph/rows/1/1", json!(5)),
+            ("/vmaf_graph/rows/1/0", json!(1.5)),
+            ("/vmaf_graph/rows/1/2", json!(65)),
+            ("/vmaf_graph/rows/1/2", json!(-1)),
+            ("/vmaf_graph/rows/0/3", json!(-0.0001)),
+            ("/vmaf_graph/rows/0/5", json!(100.0001)),
+            ("/vmaf_graph/rows/1/6", json!("39")),
+            ("/vmaf_graph/rows/1/14", json!(10001)),
+            ("/vmaf_graph/rows/0/13", json!(-10001)),
+            ("/vmaf/mean_milli/neg", json!(0)),
+            ("/vmaf/mean_milli/v1", json!(93001)),
+            ("/vmaf/mean_milli/legacy", json!(99999)),
+        ] {
+            let mut bad = s.clone();
+            *bad.pointer_mut(pointer).unwrap() = replacement;
+            assert!(!settings_ok(&bad, media), "{pointer}");
+        }
+        let mut extra = s.clone();
+        extra["vmaf_graph"]["url"] = json!("extra");
+        assert!(!settings_ok(&extra, media));
+
+        doc["settings"] = s.clone();
+        fs::write(path, serde_json::to_vec(&doc)?)?;
+        let saved = record(&root, id, "VB01", &source)?;
+        let next = saved["id"].as_str().unwrap();
+        assert_eq!(reviews(&root, next, "VB01")?[0]["summary"], expected);
+        let out = tmp.path().join("restored");
+        open_pair(&root, next, "VB01", &out)?;
+        let restored: Value = serde_json::from_slice(&fs::read(out.join("Tape.json"))?)?;
+        assert_eq!(restored["settings"], s);
+        Ok(())
     }
 
     #[test]

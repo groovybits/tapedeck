@@ -28,8 +28,8 @@ Open **http://127.0.0.1:8787/** on this computer. Select a tape and play it. Cho
 | `backup LIBRARY ID PREFIX NEW_LIBRARY` | Upload the selected revision, restore to a new local folder and verify every file. Keep the receipt. |
 | `add LIBRARY TITLE MASTER [VARIANT ...]` | Make a new, private tape with up to 16 variants. Keep the printed tape ID. |
 | `import-queue LIBRARY TITLE EXPORT SHA256` | Verify and import a VideoBench batch in order, including the start time on the master. |
-| `open LIBRARY ID VB02 OUTPUT` | Write the master and second encode, their cues, the latest matching preview and experiment receipt into a new folder. |
-| `record LIBRARY ID VB02 PAIR` | Verify a measured Mac A/B pair, create a new revision and print the new ID. Preserve the original. |
+| `open LIBRARY ID VB02 OUTPUT` | Write the master and second encode, their cues, the latest review for that encode and its experiment receipt into a new folder. |
+| `record LIBRARY ID VB02 PAIR` | Verify a measured VideoBench A/B pair, create a new revision and print the new ID. Preserve the original. |
 | `list LIBRARY [QUERY]` | Show titles, IDs, sizes and digests. Search ignores case. |
 | `serve LIBRARY [PORT]` | Serve the read-only library on loopback. Port 0 chooses a free port. |
 | `verify LIBRARY ID` | Read every declared file and compare its size and SHA-256. |
@@ -63,7 +63,7 @@ Pick the tape ID from import or `tapedeck list ./library`. Set `ID` to that valu
 tapedeck open ./library "$ID" VB02 ./compare-second
 ```
 
-Open the new folder in VideoBench with **File → Open Local Tape** on Mac. Run **Compare clips**, then **File → Save Local Tape**. Use the resulting A/B folder as `MEASURED`. Record that comparison against the original tape.
+On Mac, choose **File → Open Local Tape** in VideoBench and select the new folder. Choose **Analyze** for a fresh preview, **VMAF** for a full-file score, or both. Wait for the measurements you want to finish, then choose **File → Save Local Tape**. Set `MEASURED` to the new A/B folder and record it against the original tape.
 
 ```sh
 tapedeck record ./library "$ID" VB02 "$MEASURED"
@@ -76,11 +76,18 @@ tapedeck verify ./library "$REVISION"
 tapedeck open ./library "$REVISION" VB02 ./reopened
 ```
 
-Open `reopened` in VideoBench. The two clips, actual start times, comparison length and measured sample map travel together. Opening another variant uses its own most recent review or the original cues. A new comparison computes fresh results. The original ID continues to open the previous version.
+Open `reopened` in VideoBench to read the saved result without rerunning analysis. In **Report**, choose **View saved graphs** when available to inspect each scored picture pair and export the values as CSV. A summary-only review still shows its scores. Another variant opens with its own latest review or its original cues. The original tape ID still opens the previous revision.
 
-A review records numeric preview measurements, including unpaired timestamps and capture warnings. If you also run [full-file VMAF](docs/reviews.md#full-file-vmaf) on the same two local recordings before saving, the review keeps the model means, tool versions and scoring conditions. Preview cues change the preview only. Raw VMAF reports, rendered pictures, audio samples, job logs and private paths stay outside the review. The current pair reader accepts MP4, MOV and WebM. TapeDeck can still archive and play compatible TS or MKV inputs. Each revision is self-contained. Allow storage for another copy of the tape and use a new output folder outside the library.
+Preview measurements retain the sample map, unpaired timestamps and capture warnings. [Full-file VMAF](docs/reviews.md#full-file-vmaf) keeps the model means, scoring conditions and optional graph data independently of the preview window. The review excludes raw model reports, rendered pictures, audio samples, job logs and private paths. Portable A/B folders support MP4, MOV and WebM. TapeDeck can separately archive compatible TS or MKV recordings. Allow space for a full copy of each revision and choose a fresh output folder outside the library.
 
-In browser VideoBench, load the original A and B files, choose **Compare clips** and run **VMAF** if you want a full-file measurement. When both finish, open **TapeDeck**, then choose **Save tape** or **Save active only**. On a row marked **Saved VMAF**, choose **Tape.json ↓**. In a new folder, keep that file with copies of the originals named as shown by the browser, such as `A.mov` and `B.mp4`. Use this folder as `MEASURED` in the record command above. Keep the downloaded JSON private. It contains file fingerprints, preview times and scores. Clearing browser storage or closing a private session can remove the shelf copy.
+### Save from browser VideoBench
+
+1. Load the original into **A** and the encode into **B**. **Analyze on load** inspects one clip and compares both when ready. A replacement clears the old report. To set cues first, turn off **Analyzers → Analyze on load**, then choose **Analyze**.
+2. For a full-file score, choose **Add VMAF** during analysis or run **VMAF** separately. A score can be saved without a preview. Wait for scoring to finish.
+3. Open **TapeDeck**, name the tape and choose **Save tape** or **Save active only**. For two encodes, **Save active only** keeps the graphs for the selected pair. Use **Load** on that shelf row to reopen it.
+4. To record a browser score in the native library, choose **Tape.json ↓** on the **Saved VMAF** row. Put the file in a new folder with copies of the exact recordings named as shown, such as `A.mov` and `B.mp4`. Use this folder as `MEASURED` above. To open the resulting library export in the browser, choose **TapeDeck → Open folder…** or **Select files…** and include all four files.
+
+Keep the downloaded JSON private. It can contain file fingerprints, preview times, scores and per-picture readings. Clearing browser storage or closing a private session can remove the shelf copy.
 
 ### Compare saved reviews
 
