@@ -590,6 +590,63 @@ fn valid_ratings(ratings: &Value, pairs: usize) -> bool {
         })
 }
 
+// Replay VideoBench's reviewSteps on the validated preview without allocating
+// its display map. Between anchors each side advances until it runs out, so
+// the longer span determines the number of unscored steps.
+fn valid_gap_step(value: &Value, preview: &Value) -> bool {
+    let (Some(mut step), Some(pairs)) = (value.as_u64(), preview["pairs"].as_array()) else {
+        return false;
+    };
+    let (mut left, mut right) = (0, 0);
+    for pair in pairs {
+        let a = pair[0].as_u64().unwrap();
+        let b = pair[1].as_u64().unwrap();
+        let gap = (a - left).max(b - right);
+        if step <= gap {
+            return step < gap; // Equality selects the confirmed pair.
+        }
+        step -= gap + 1;
+        left = a + 1;
+        right = b + 1;
+    }
+    let [a, b] = [0, 1].map(|side| preview["timesUs"][side].as_array().unwrap().len() as u64);
+    step < (a - left).max(b - right)
+}
+
+// Preserve only display hints from a complete, aligned preview. The archive
+// can check their locations and clocks, but cannot repeat the RGB comparison.
+fn valid_likely(likely: &Value, preview: &Value) -> bool {
+    let (Some(starts), Some(pairs)) = (likely["starts"].as_array(), preview["pairs"].as_array())
+    else {
+        return false;
+    };
+    if likely.as_object().map(|o| o.len()) != Some(2)
+        || likely["reason"] != "similar-neighbors"
+        || starts.is_empty()
+        || preview["seek"] != false
+        || ["partial", "skipped", "truncated"]
+            .iter()
+            .any(|k| preview[k][0] != false || preview[k][1] != false)
+        || pairs.iter().any(|pair| pair[0] != pair[1])
+    {
+        return false;
+    }
+    let [a, b] = [0, 1].map(|side| preview["timesUs"][side].as_array().unwrap());
+    if a.len() != b.len()
+        || a.iter()
+            .zip(b)
+            .any(|(x, y)| x.as_u64().unwrap().abs_diff(y.as_u64().unwrap()) > 2)
+    {
+        return false;
+    }
+    // Each start must consume a distinct two-picture hole in ascending order.
+    let mut holes = pairs.windows(2).filter_map(|w| {
+        let i = w[0][0].as_u64().unwrap() + 1;
+        (w[1][0] == i + 2).then_some(i)
+    });
+    starts.iter().all(|start| holes.any(|i| start == i))
+}
+
 // Each cursor indexes its own saved report. Sparse source frame numbers
 // and the two-rate experiment's pairIndex are independent of these positions.
 fn valid_selection(selection: &Value, settings: &Value) -> bool {
@@ -602,6 +659,9 @@ fn valid_selection(selection: &Value, settings: &Value) -> bool {
             "previewPair" => value
                 .as_u64()
                 .is_some_and(|index| index < preview_pairs(settings) as u64),
+            "gapStep" => {
+                !fields.contains_key("previewPair") && valid_gap_step(value, &settings["preview"])
+            }
             "quality" => {
                 value.as_object().is_some_and(|q| q.len() == 2)
                     && value["row"].as_u64().is_some_and(|index| {
@@ -636,6 +696,8 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
             .is_some_and(|g| !valid_vmaf_graph(g, &s["vmaf"]))
         || s.get("selection")
             .is_some_and(|selection| !valid_selection(selection, s))
+        || s.get("likely")
+            .is_some_and(|likely| !valid_likely(likely, &s["preview"]))
         || s.get("readings")
             .is_some_and(|rows| !valid_readings(rows, preview_pairs(s)))
         || s.get("picture")
@@ -657,6 +719,7 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
                         | "vmaf"
                         | "vmaf_graph"
                         | "selection"
+                        | "likely"
                         | "readings"
                         | "picture"
                         | "packets"
@@ -1053,6 +1116,7 @@ pub fn record(root: &Path, id: &str, variant: &str, pair_dir: &Path) -> Result<V
     if [
         "vmaf",
         "selection",
+        "likely",
         "readings",
         "picture",
         "packets",
@@ -1899,6 +1963,7 @@ mod tests {
         let expected = summary(s.clone());
         for selection in [
             json!({"previewPair":0}),
+            json!({"gapStep":2,"quality":{"row":0,"metric":"neg"}}),
             json!({"quality":{"row":0,"metric":"neg"}}),
             json!({"previewPair":2,"quality":{"row":1,"metric":"integer_motion3"}}),
         ] {
@@ -1918,6 +1983,14 @@ mod tests {
             json!({"previewPair":true}),
             json!({"previewPair":3}),
             json!({"previewPair":0,"quality":null}),
+            json!({"previewPair":1,"gapStep":2}),
+            json!({"gapStep":2,"quality":{"row":2,"metric":"neg"}}),
+            json!({"gapStep":null}),
+            json!({"gapStep":-1}),
+            json!({"gapStep":2.5}),
+            json!({"gapStep":"2"}),
+            json!({"gapStep":true}),
+            json!({"gapStep":u64::MAX}),
             json!({"quality":[]}),
             json!({"quality":{"row":0}}),
             json!({"quality":{"metric":"neg"}}),
@@ -1942,8 +2015,116 @@ mod tests {
         s["experiment"] = Value::Null;
         s["preview"]["pairs"] = json!([]);
         assert!(!settings_ok(&s, media));
+        s["selection"] = json!({"gapStep":3});
+        assert!(settings_ok(&s, media));
+        s["selection"] = json!({"gapStep":4});
+        assert!(!settings_ok(&s, media));
+        s["selection"] = json!({"gapStep":0});
         s["preview"] = Value::Null;
         assert!(!settings_ok(&s, media));
+    }
+
+    #[test]
+    fn gap_steps_walk_both_sides_between_confirmed_pairs() {
+        let valid = |s: &Value| settings_ok(s, [&Value::Null; 2]);
+        let mut s = settings();
+        s["experiment"] = Value::Null;
+        s["preview"]["timesUs"] = json!([[0, 1, 2, 3, 4, 5, 6], [0, 1, 2, 3, 4, 5, 6, 7]]);
+        s["preview"]["pairs"] = json!([[0, 2], [4, 3], [5, 5]]);
+        // Two leading B pictures, three A pictures, one B picture,
+        // then two tail steps, one of which has both sides visible.
+        for step in 0..=11 {
+            s["selection"] = json!({"gapStep":step});
+            assert_eq!(valid(&s), !matches!(step, 2 | 6 | 8 | 11), "step {step}");
+        }
+        s["selection"] = json!({"gapStep":0});
+        s["preview"]["pairs"] = json!([[0, 0], [1, 1], [2, 2]]);
+        assert!(!valid(&s));
+        s["preview"]["pairs"] = json!([]);
+        s["preview"]["timesUs"][0] = json!([]);
+        assert!(!valid(&s));
+    }
+
+    #[test]
+    fn likely_hints_require_complete_aligned_clocks_and_two_unscored_neighbors() {
+        let valid = |s: &Value| settings_ok(s, [&Value::Null; 2]);
+        let mut s = settings();
+        s["experiment"] = Value::Null;
+        s["startMs"] = json!([0, 0]);
+        s["preview"]["timesUs"] = json!([
+            [0, 10, 20, 30, 40, 50, 60, 70, 80],
+            [2, 8, 20, 30, 40, 50, 60, 70, 80]
+        ]);
+        s["preview"]["pairs"] = json!([[0, 0], [3, 3], [6, 6], [7, 7]]);
+        let plain = summary(s.clone());
+        s["likely"] = json!({"reason":"similar-neighbors","starts":[4]});
+        assert!(valid(&s)); // An eligible hole need not be marked.
+        s["likely"]["starts"] = json!([1, 4]);
+        assert!(valid(&s));
+        assert_eq!(summary(s.clone()), plain);
+        assert_eq!(preview_pairs(&s), 4);
+        for (pointer, values) in [
+            (
+                "/likely",
+                json!([null,{},{"reason":"similar-neighbors","starts":[1],"score":1}]),
+            ),
+            ("/likely/reason", json!([null, "match"])),
+            (
+                "/likely/starts",
+                json!([
+                    null,
+                    1,
+                    [],
+                    [0],
+                    [1, 1],
+                    [4, 1],
+                    [2],
+                    [7],
+                    [8],
+                    [-1],
+                    [1.5],
+                    ["1"],
+                    [true],
+                    [u64::MAX]
+                ]),
+            ),
+            ("/preview/seek", json!([true])),
+            ("/preview/partial", json!([[false, true], [true, false]])),
+            ("/preview/skipped", json!([[false, true], [true, false]])),
+            ("/preview/truncated", json!([[false, true], [true, false]])),
+            ("/preview/timesUs/1/8", json!([77, 83])),
+            (
+                "/preview/timesUs/1",
+                json!([[0, 10, 20, 30, 40, 50, 60, 70]]),
+            ),
+            (
+                "/preview/pairs",
+                json!([
+                    [],
+                    [[3, 3], [6, 6]],
+                    [[0, 0], [3, 3]],
+                    [[0, 0], [3, 3], [6, 6], [7, 8]],
+                    [[0, 0], [1, 1], [3, 3], [6, 6]],
+                    [[0, 0], [4, 4], [6, 6]]
+                ]),
+            ),
+        ] {
+            for value in values.as_array().unwrap() {
+                let mut bad = s.clone();
+                *bad.pointer_mut(pointer).unwrap() = value.clone();
+                assert!(!valid(&bad), "{pointer} {value}");
+            }
+        }
+        for (key, value) in [
+            ("run", json!({})),
+            ("readings", json!([[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]])),
+            ("ratings", json!([{"type":"motion","score":4,"pair":5}])),
+            ("selection", json!({"previewPair":4})),
+        ] {
+            let mut bad = s.clone();
+            bad[key] = value;
+            assert!(!valid(&bad), "{key}");
+        }
     }
 
     #[test]

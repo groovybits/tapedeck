@@ -493,12 +493,13 @@ mod tests {
             let parent = original["id"].as_str().unwrap();
             archive::open_pair(&local, parent, "VB01", &pair)?;
             let mut doc: Value = serde_json::from_slice(&fs::read(pair.join("Tape.json"))?)?;
-            doc["settings"]["preview"] = json!({"timesUs":[[1],[2]],"pairs":[[0,0]],
+            doc["settings"]["preview"] = json!({"timesUs":[[1,11,21,31],[2,12,22,32]],"pairs":[[0,0],[3,3]],
                 "skipped":[false,false],"partial":[false,false],"truncated":[false,false],"seek":false});
+            doc["settings"]["likely"] = json!({"reason":"similar-neighbors","starts":[1]});
             let deck = json!({"sampleRate":48000,"frames":48000,"binFrames":48000,
                 "channels":[[[-0.8,0.65,0.3]]]});
             doc["settings"]["audio"] = json!({"decks":[deck,deck],"driftUs":[0,null,23]});
-            let samples = json!([[null, null, 12000, 210, 450, 0, 0]]);
+            let samples = vec![json!([null, null, 12000, 210, 450, 0, 0]); 4];
             doc["settings"]["picture"] =
                 json!({"side":1,"metric":"contrast","decks":[samples,samples]});
             doc["settings"]["vmaf"] = json!({
@@ -516,7 +517,7 @@ mod tests {
                     "cambi_full_reference","cambi_source","cambi"],
                 "rows":[[3,4,5,91.734,94.6,95.01,42,43,44,1,0,0,0]]
             });
-            doc["settings"]["selection"] = json!({"quality":{"row":0,"metric":"neg"}});
+            doc["settings"]["selection"] = json!({"gapStep":2,"quality":{"row":0,"metric":"neg"}});
             fs::write(pair.join("Tape.json"), serde_json::to_vec(&doc)?)?;
             let mut saved = archive::record(&local, parent, "VB01", &pair)?;
             let id = saved["id"].as_str().unwrap();
@@ -530,18 +531,19 @@ mod tests {
             assert_eq!(result["settings"], doc["settings"]);
 
             saved.as_object_mut().unwrap().remove("id");
-            // Re-pin after changing the encode, graph row, audio drift or picture gap.
+            // Re-pin after changing the encode or a single field in the report.
             // Every object digest matches, but the report must still fail.
-            for (variant, index, drift, gap) in [
-                ("VB02", 0, 23, 0),
-                ("VB01", 3, 23, 0),
-                ("VB01", 0, 2_000_001, 0),
-                ("VB01", 0, 23, 1),
+            for (variant, pointer, value) in [
+                ("VB02", "/selection/quality/row", 0),
+                ("VB01", "/selection/quality/row", 3),
+                ("VB01", "/audio/driftUs/2", 2_000_001),
+                ("VB01", "/picture/decks/1/0/6", 1),
+                ("VB01", "/selection/gapStep", 3),
+                ("VB01", "/likely/starts/0", 2),
             ] {
-                doc["settings"]["selection"]["quality"]["row"] = json!(index);
-                doc["settings"]["audio"]["driftUs"][2] = json!(drift);
-                doc["settings"]["picture"]["decks"][1][0][6] = json!(gap);
-                let report = Bytes::from(serde_json::to_vec(&doc["settings"])?);
+                let mut altered = doc["settings"].clone();
+                *altered.pointer_mut(pointer).unwrap() = json!(value);
+                let report = Bytes::from(serde_json::to_vec(&altered)?);
                 let row = &mut saved["experiment"]["history"][0];
                 row["variant"] = json!(variant);
                 row["bytes"] = json!(report.len());

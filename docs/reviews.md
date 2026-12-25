@@ -95,14 +95,30 @@ Each measured review can include `settings.selection` in `Tape.json`. For exampl
 {"previewPair":1,"quality":{"row":0,"metric":"v1"}}
 ```
 
-Save either field or both. Omit `selection` when neither is available. Empty objects, extra fields and null values are invalid.
+Save one preview position (`previewPair` or `gapStep`), a quality position, or both a preview and quality position. Omit `selection` when none is available. Empty objects, extra fields and null values are invalid.
 
 - `previewPair` is a zero-based integer index into this review’s `preview.pairs`. A preview with zero matches has no selectable pair. The two-rate experiment keeps its own `pairIndex`.
+- `gapStep` is a zero-based display position that must land on an unpaired step. The viewer counts each confirmed pair once. Before, between and after those pairs, it advances both decks together until one runs out, then advances the remaining deck. A preview with no matches can still save a gap. Both decks need at least one sample.
 - `quality` requires exactly `row` and `metric`. The row is a zero-based integer index into this review’s `vmaf_graph.rows`, even when the source frame numbers have gaps. The metric must exactly match a string in this graph’s `columns`. A score summary alone cannot support a graph selection.
 
 `tapedeck open LIBRARY ID VARIANT OUTPUT --review REVIEW_ID` restores the positions saved with the requested review. Omitting `--review` restores the latest review for the chosen track. Earlier reviews without positions reopen unchanged. The history summary and receipt omit the positions.
 
-TapeDeck verifies positions, readings, ratings and audio with the rest of the report during recording, reading and restore. A non-null `review_id` supplied with these fields must belong to this tape and track. Queue imports reject `selection`, `readings`, `ratings` and `audio` on the queue, source or any variant, including each direct `settings` object.
+## Likely neighbors
+
+VideoBench can mark two visually similar neighbors for inspection. With confirmed pairs `[[0,0],[3,3]]`, these settings reopen the second unpaired step. The review still has two matches.
+
+```json
+{
+  "selection": {"gapStep": 2},
+  "likely": {"reason": "similar-neighbors", "starts": [1]}
+}
+```
+
+The optional `settings.likely` object takes only the two keys shown. Each zero-based start `i` marks pictures `i` and `i+1` on both decks. Their surrounding pairs `[i-1,i-1]` and `[i+2,i+2]` must be consecutive rows in the confirmed pair list. Save a nonempty, strictly increasing list of starts. All confirmed rows must use the same index on both sides. The two ordered clocks must have equal sample counts and differ by at most two microseconds at each index. A seek or a partial, skipped or truncated capture disqualifies these hints.
+
+TapeDeck checks the saved positions and clocks. It does not repeat the visual comparison. Hints add no matches or scores. Pair readings and numbered ratings still refer only to confirmed pairs.
+
+TapeDeck verifies positions, hints, readings, ratings and audio with the rest of the report during recording, reading and restore. A non-null `review_id` supplied with these fields must belong to this tape and track. Queue imports reject `selection`, `likely`, `readings`, `ratings` and `audio` on the queue, source or any variant, including each direct `settings` object.
 
 ## Compare two reviews in VideoBench
 

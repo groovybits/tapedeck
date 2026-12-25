@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Test a fresh session with generated media. No credentials or storage are inherited."""
 import argparse
+from fractions import Fraction
 import hashlib
 import json
 import os
@@ -30,7 +31,32 @@ def digest(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
 
-def mac_reader(tmp, bench, pair):
+def pictures(path):
+    # Compare decoded pictures on the container's exact presentation clock.
+    # The framehash muxer alone can round timestamps to a coarser frame rate.
+    probe = json.loads(run('ffprobe', '-v', 'error', '-show_entries',
+                           'stream=codec_name,profile,level,pix_fmt,width,height,avg_frame_rate,time_base:frame=pts',
+                           '-of', 'json', path))
+    stream, = probe['streams']
+    assert (stream['codec_name'], stream['width'], stream['height']) == ('h264', 320, 180), stream
+    clock = Fraction(stream.pop('time_base'))
+    times = [frame['pts'] * clock for frame in probe['frames']]
+    assert times == [Fraction(i, 24) for i in range(24)], times
+    report = run('ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', path, '-map', '0:v:0',
+                 '-fps_mode', 'passthrough', '-f', 'framehash', '-hash', 'sha256', '-')
+    hashes = [line.rsplit(',', 1)[-1].strip() for line in report.splitlines() if not line.startswith('#')]
+    assert len(hashes) == len(times) and all(len(h) == 64 for h in hashes)
+    return stream, list(zip(times, hashes))
+
+
+def check_replay(name, path, receipt, original):
+    expected, original_receipt = original
+    assert receipt == original_receipt, f'{name} requested, applied or measured settings differ from VB03'
+    assert pictures(path) == expected, f'{name} stream, decoded pictures or presentation times differ from VB03'
+    print(f'PASS {name} matched VB03 settings, probes and 24/24 decoded H.264 pictures and timestamps')
+
+
+def mac_reader(tmp, bench, pair, original):
     code = tmp / 'main.swift'
     code.write_text(r'''import Foundation
 let tape = try Tape.reopen(URL(fileURLWithPath: CommandLine.arguments[1]),
@@ -50,6 +76,7 @@ precondition(selection == ["number":1, "count":2] && transfer["review_id"] == ni
 precondition(tape.picks.count == 2 && tape.manifest.settings.startMs == [1000, 0])
 precondition(tape.manifest.settings.lengthMs == 1000 && preview.pairs == [[0,0],[2,1]])
 precondition(preview.timesUs[0].count == 3 && preview.timesUs[1].count == 2)
+precondition(settings["selection"] as? [String:Int] == ["gapStep":1])
 
 // Make a separate, explicit request using only the reopened master and
 // selected recipe. Keep the response bytes before QuickEncodes cleans up.
@@ -63,6 +90,8 @@ func replay() throws {
     let output = try Data(contentsOf: encoder.files[0].url)
     precondition(movie == output && response[0]["mime"] as? String == "video/mp4")
     try movie.write(to: URL(fileURLWithPath: CommandLine.arguments[3]), options:.withoutOverwriting)
+    let receipt = try JSONSerialization.data(withJSONObject: response[0]["receipt"] as! [String:Any])
+    try receipt.write(to: URL(fileURLWithPath: CommandLine.arguments[4]), options:.withoutOverwriting)
 }
 try replay()
 ''')
@@ -76,22 +105,10 @@ try replay()
         '-module-cache-path', tmp/'swift-cache', src/'SelectedFile.swift', src/'Tape.swift',
         src/'TapePair.swift', src/'QuickEncodes.swift', src/'VMAFJob.swift', code, '-o', tmp/'reopen')
     movie = tmp/'native-replay.mp4'
-    run(tmp/'reopen', pair, tools, movie)
+    receipt = tmp/'native-receipt.json'
+    run(tmp/'reopen', pair, tools, movie, receipt)
     print('PASS VideoBench Mac reopened the earlier review, cues and unpaired sample with position 1 of 2')
-    streams = json.loads(run('ffprobe', '-v', 'error', '-count_frames', '-select_streams', 'v',
-                             '-show_entries', 'stream=codec_name,width,height,nb_read_frames',
-                             '-of', 'json', movie))['streams']
-    assert streams == [dict(codec_name='h264', width=320, height=180, nb_read_frames='24')], streams
-
-    # Compare decoded pictures in presentation order, independent of MP4 metadata.
-    def pictures(path):
-        report = run('ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', path, '-map', '0:v:0',
-                     '-fps_mode', 'passthrough', '-f', 'framehash', '-hash', 'sha256', '-')
-        return [line.rsplit(',', 1)[-1].strip() for line in report.splitlines() if not line.startswith('#')]
-
-    frames = pictures(movie)
-    assert len(frames) == 24 and frames == pictures(pair/'B.mp4')
-    print('PASS Mac QuickEncodes replayed the selected CRF 28 excerpt, 24/24 decoded 320x180 H.264 pictures match VB03')
+    check_replay('Mac QuickEncodes', movie, json.loads(receipt.read_bytes()), original)
 
 
 def isolated_store(tmp, library, saved, engine, image):
@@ -171,6 +188,16 @@ def test(tmp, args):
     config.write_text(json.dumps(recipe))
     run('python3', '-IB', q, 'init', queue, source, config)
     run('python3', '-IB', q, 'worker', queue, '--name', 'fixture-example')
+    initial = json.loads(run('python3', '-IB', q, 'status', queue, '--verify'))
+    assert initial['verified'] and initial['recipe'] == recipe
+    baseline = initial['jobs'][2]
+    assert baseline['id'] == 'VB03' and baseline['state'] == 'done'
+    check = baseline['receipt']
+    assert check['schema'] == 'videobench.encode-check.v1'
+    assert [r['option'] for r in check['rows']] == [
+        'Video', 'Rate', 'Preset', 'Pixel format', 'Size', 'Timing', 'GOP', 'Audio']
+    assert check['rows'][1]['requested'] == 'CRF 28' and check['rows'][1]['resolved'] == '-crf 28'
+    assert all(r['status'] in ('match', 'info') for r in check['rows'])
     run('python3', '-IB', args.bench/'tools/queue-tape.py', 'export', queue, exported)
     pin = digest(exported / 'Queue.json')
     assert json.loads(run(CLI, 'setup', library))['library'] == str(library)
@@ -186,6 +213,7 @@ def test(tmp, args):
     doc['settings']['preview'] = dict(timesUs=[[1000000,1041667,1083333],[0,83333]],
         pairs=[[0,0],[2,1]], skipped=[False,False], partial=[False,False],
         truncated=[False,False], seek=False)
+    doc['settings']['selection'] = dict(gapStep=1)
     # A compact schema fixture, deliberately distinct from preview counts.
     # Browser test review-vmaf.cjs covers a real scored file pair.
     offline = dict(schema='videobench.vmaf.v1', scope='full-files', version='3.2.1',
@@ -200,6 +228,7 @@ def test(tmp, args):
     prior_rows = json.loads(run(CLI, 'reviews', library, prior['id'], 'VB03'))
     earlier = json.loads((pair/'Tape.json').read_bytes())
     del doc['settings']['vmaf']
+    del doc['settings']['selection']
     # Synthetic audio summaries exercise portability on the second revision.
     deck = dict(sampleRate=48000, frames=48000, binFrames=48000, channels=[[[-0.5, 0.5, 0.2]]])
     doc['settings']['audio'] = dict(decks=[deck, deck], driftUs=[0, None, -10])
@@ -229,8 +258,10 @@ def test(tmp, args):
     chosen = json.loads(run(CLI, 'open', library, saved['id'], 'VB03', restored, '--review', previous))
     assert chosen['selected_review_id'] == previous
     assert json.loads((restored/'Tape.json').read_bytes()) == dict(earlier, review_id=previous)
+    assert digest(restored/'B.mp4') == baseline['sha256']
+    original = pictures(restored/'B.mp4'), check
     if args.native:
-        mac_reader(tmp, args.bench, restored)
+        mac_reader(tmp, args.bench, restored, original)
     for i in range(4):
         chosen = tmp/f'pair-{i}'
         variant = f'VB{i+1:02}'
@@ -265,6 +296,9 @@ def test(tmp, args):
     run('python3', '-IB', q, 'worker', queue, '--name', 'repeat')
     verified = json.loads(run('python3', '-IB', q, 'status', queue, '--verify'))
     assert verified['verified'] and verified['source_sha256'] == first['master']['sha256']
+    worker, = verified['jobs']
+    assert worker['file'] == 'VB01/VB01.mp4' and worker['state'] == 'done'
+    check_replay('Worker', queue/worker['file'], worker['receipt'], original)
     run('python3', '-IB', args.bench/'tools/queue-tape.py', 'export', queue, exported)
     rerun = json.loads(run(CLI, 'import-queue', library, 'Repeat', exported, digest(exported/'Queue.json')))
     assert rerun['experiment']['recipe'] == selected
@@ -273,21 +307,24 @@ def test(tmp, args):
     assert json.loads(run(CLI, 'verify', library, saved['id'])) == saved
     print('PASS selected recipe reran on the worker and reimported without inheriting old measurements')
     if args.lab:
-        lab = tmp/'standalone'
-        run('python3', '-IB', args.bench/'tools/framealign-lab', '--config', replay/'sweep.json',
-            '--out', lab, replay/'master.mp4')
-        results = json.loads((lab/'results.json').read_bytes())
-        assert results['settings'] == selected and len(results['results']) == 1
-        row = results['results'][0]
-        assert row['source_sha256'] == first['master']['sha256'] and row['crf'] == 28
-        assert row['start_seconds'] == 1 and row['seconds'] == 1
-        print('PASS standalone FrameAlign rerun used the saved master, excerpt and selected CRF')
+        with tempfile.TemporaryDirectory(dir=args.lab_root or tmp) as scratch:
+            lab = Path(scratch).resolve()/'standalone'
+            run('python3', '-IB', args.bench/'tools/framealign-lab', '--config', replay/'sweep.json',
+                '--out', lab, replay/'master.mp4')
+            results = json.loads((lab/'results.json').read_bytes())
+            assert results['settings'] == selected and len(results['results']) == 1
+            row = results['results'][0]
+            assert row['source_sha256'] == first['master']['sha256'] and row['crf'] == 28
+            assert row['start_seconds'] == 1 and row['seconds'] == 1
+            check_replay('FrameAlign CLI', lab/row['movie'], row['receipt'], original)
+            print('PASS standalone FrameAlign rerun used the saved master, excerpt and selected CRF')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('bench', type=Path, help='Trusted VideoBench source checkout')
     parser.add_argument('--lab', action='store_true', help='Run the selected recipe locally with FrameAlign')
+    parser.add_argument('--lab-root', type=Path, help='Temporary output volume for the standalone lab and its free space reserve')
     parser.add_argument('--native', action='store_true', help='Reopen and replay the recipe with the macOS reader and encoder')
     parser.add_argument('--minio-image', help='Local test image including MinIO, Python 3 and boto3')
     parser.add_argument('--engine', choices=['podman','docker'], default='podman')

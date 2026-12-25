@@ -78,6 +78,7 @@ pub fn import_queue(root: &Path, title: &str, export: &Path, pin: &str) -> Resul
                 "vmaf",
                 "vmaf_graph",
                 "selection",
+                "likely",
                 "readings",
                 "picture",
                 "packets",
@@ -286,6 +287,7 @@ mod tests {
         rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
         for (key, value) in [
             ("selection", json!({"previewPair":0})),
+            ("likely", json!({"reason":"similar-neighbors","starts":[1]})),
             ("readings", json!([[2, 1.5]])),
             ("picture", json!({"side":0,"metric":"bits","decks":[[],[]]})),
             ("packets", json!({"a":{"program":1}})),

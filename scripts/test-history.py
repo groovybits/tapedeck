@@ -37,6 +37,10 @@ MEASURED = dict(sides=['a', 'b'], startMs=[1000, 0], lengthMs=1000, preview=dict
 UNPAIRED = dict(sides=['a', 'b'], startMs=[0, 0], lengthMs=750, preview=dict(
     timesUs=[[0], [50000, 100000]], pairs=[], skipped=[False, True],
     partial=[True, False], truncated=[False, True], seek=False))
+LIKELY = dict(sides=['a', 'b'], startMs=[0, 0], lengthMs=1000,
+              preview=dict(MEASURED['preview'], pairs=[[0, 0], [3, 3]],
+                           timesUs=[[0, 100000, 200000, 300000], [1, 99999, 200002, 300000]]),
+              likely=dict(reason='similar-neighbors', starts=[1]))
 
 
 def evidence(variant):
@@ -159,7 +163,11 @@ def test(tmp):
                 ('VB02', dict(MEASURED, readings=readings)),
                 ('VB02', dict(MEASURED, ratings=ratings)),
                 ('VB02', dict(MEASURED, selection=dict(previewPair=2))),
+                ('VB02', dict(UNPAIRED, selection=dict(gapStep=0))),
+                ('VB02', LIKELY),
                 ('VB02', dict(MEASURED, vmaf=evidence('VB02'))),
+                ('VB01', dict(LIKELY, **scores, readings=readings[:2],
+                              selection=dict(gapStep=2, quality=first_selection['quality']))),
                 ('VB01', dict(UNPAIRED, vmaf=evidence('VB01'))),
                 ('VB01', dict(sides=['a', 'b'], startMs=[0, 0], vmaf=evidence('VB01'))),
                 ('VB01', dict(sides=['a', 'b'], startMs=[0, 0], preview=None, vmaf=evidence('VB01'))),
@@ -189,7 +197,7 @@ def test(tmp):
             doc['settings'] = settings
             if variant == 'VB01' and 'vmaf' in settings:
                 reject_invalid(library, tape_id, pair, doc)
-            if ('selection' in settings or 'audio' in settings) and 'vmaf' not in settings:
+            if ('selection' in settings or 'audio' in settings or 'likely' in settings) and 'vmaf' not in settings:
                 # Preview-only data cannot claim another track's review.
                 foreign = dict(doc, review_id=expected['VB01'][-1]['review_id'])
                 (pair / 'Tape.json').write_text(json.dumps(foreign))
@@ -250,7 +258,7 @@ def test(tmp):
     assert {p.name: p.read_bytes() for p in existing.iterdir()} == before
     assert run('verify', restored, tape_id) == saved
     reject_reassigned_report(tmp, restored, tape_id)
-    print(f'PASS {len(history)} reviews, readings, ratings, audio levels and drift, saved preview pairs and quality positions, '
+    print(f'PASS {len(history)} reviews, readings, ratings, audio levels and drift, saved pairs, gaps, likely hints and quality positions, '
           'distinct IDs for repeated settings, latest and historical pairs, '
           'portable summaries, VMAF alone and with zero preview pairs, rejected selectors, '
           'wrong media, programs, transport labels and re-pinned variant tampering')
