@@ -58,6 +58,14 @@ Look for `verified` set to true. Keep the tape ID, prefix, bucket and endpoint s
 
 If an upload stops, repeat `"$td" save ./library "$ID" "$prefix"`. If only the recovery stopped, skip that upload. Use `"$td" restore ./retry "$ID" "$prefix"` with an unused folder and check `"$td" verify ./retry "$ID"`. No existing tape needs to be removed.
 
+## Upgrade and roll back a library
+
+1. Keep the previous TapeDeck executable. Run `tapedeck list LIBRARY` and save each revision ID you want to recover. Repeat the backup above for each ID using a fresh recovery directory. Keep the IDs and backup locations together in a separate record.
+2. Use the new version to [restore](#save-and-restore) the saved IDs into an empty library. For each ID, run `tapedeck verify LIBRARY ID`. Reopen a reviewed pair and check its measurements and ratings. For an imported queue, [export the recipe](workflows.md#rerun-a-recipe) and check the settings.
+3. Back up new work under its own revision IDs. To roll back, use the previous executable to restore the original IDs into another empty library. Verify that copy before resuming work. Keep the upgraded library until you have accounted for any reviews added since the upgrade.
+
+A revision contains its recording files and recorded reviews. Back up earlier IDs individually if you need to open them as separate tapes. Browser-only ratings and saved results stay in that browser profile. [Record the reviewed pair](workflows.md#measure-and-record-a-pair) before backup to include its saved ratings.
+
 ## Optional development MinIO
 
 Use a new, isolated store for local development. The following one-time setup creates two random credentials outside the checkout. It stops if the directory already exists, so it cannot replace an existing login.
