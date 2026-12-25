@@ -1,0 +1,12 @@
+name: Publish verified release notes
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/published-suite']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'groovybits/tapedeck' && github.ref == 'refs/heads/main'
+    uses: groovybits/videobench/.github/workflows/release-notes.yml@05845f97a58322404b77115174f394db3e724181
