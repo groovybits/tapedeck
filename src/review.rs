@@ -358,6 +358,87 @@ fn valid_readings(readings: &Value, pairs: usize) -> bool {
     })
 }
 
+fn valid_audio_bin(bin: &Value) -> bool {
+    let Some(values) = bin.as_array().filter(|v| v.len() == 3) else {
+        return false;
+    };
+    let (Some(min), Some(max), Some(rms)) =
+        (values[0].as_f64(), values[1].as_f64(), values[2].as_f64())
+    else {
+        return false;
+    };
+    -16.0 <= min
+        && min <= max
+        && max <= 16.0
+        && (0.0..=16.0).contains(&rms)
+        && rms <= min.abs().max(max.abs()) * 1.000_001 + 1e-9
+}
+
+fn valid_audio_deck(deck: &Value) -> bool {
+    if deck.as_object().map(|o| o.len()) != Some(4)
+        || !in_range(&deck["sampleRate"], 8_000, 192_000)
+        || !in_range(&deck["frames"], 1, JS_INT)
+        || !in_range(&deck["binFrames"], 1, JS_INT)
+    {
+        return false;
+    }
+    let bins = deck["frames"]
+        .as_u64()
+        .unwrap()
+        .div_ceil(deck["binFrames"].as_u64().unwrap());
+    bins <= 160
+        && deck["channels"].as_array().is_some_and(|channels| {
+            (1..=2).contains(&channels.len())
+                && channels.iter().all(|channel| {
+                    channel.as_array().is_some_and(|rows| {
+                        rows.len() as u64 == bins && rows.iter().all(valid_audio_bin)
+                    })
+                })
+        })
+}
+
+// A single deck can supply levels. Drift compares both decks at up to
+// four positions per second of A, retaining null gaps in the timeline.
+fn valid_audio(audio: &Value, settings: &Value) -> bool {
+    let decks = &audio["decks"];
+    let Some(drift) = audio["driftUs"].as_array() else {
+        return false;
+    };
+    if preview_pairs(settings) == 0
+        || audio.as_object().map(|o| o.len()) != Some(2)
+        || !two(decks)
+        || (decks[0].is_null() && decks[1].is_null())
+        || ![0, 1]
+            .into_iter()
+            .all(|i| decks[i].is_null() || valid_audio_deck(&decks[i]))
+    {
+        return false;
+    }
+    if drift.is_empty() {
+        return true;
+    }
+    let preview = &settings["preview"];
+    if decks[0].is_null()
+        || decks[1].is_null()
+        || preview["seek"] != false
+        || preview["partial"] != json!([false, false])
+        || drift.len() > 21_000
+    {
+        return false;
+    }
+    let frames = decks[0]["frames"].as_u64().unwrap();
+    let rate = decks[0]["sampleRate"].as_u64().unwrap();
+    // Drift is relative to the first successful measurement, even after gaps.
+    let mut measured = drift.iter().filter(|v| !v.is_null()).peekable();
+    drift.len() as u64 <= (frames * 4).div_ceil(rate)
+        && measured.next().and_then(Value::as_i64) == Some(0)
+        && measured.peek().is_some()
+        && measured.all(|v| {
+            v.as_i64()
+                .is_some_and(|n| (-2_000_000..=2_000_000).contains(&n))
+        })
+}
+
 // Ratings use the one-based pair number shown to the reviewer. An explicit
 // null is a rating for the whole comparison, still requiring a paired preview.
 fn valid_ratings(ratings: &Value, pairs: usize) -> bool {
@@ -423,6 +504,7 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
             .is_some_and(|selection| !valid_selection(selection, s))
         || s.get("readings")
             .is_some_and(|rows| !valid_readings(rows, preview_pairs(s)))
+        || s.get("audio").is_some_and(|audio| !valid_audio(audio, s))
         || s.get("ratings")
             .is_some_and(|rows| !valid_ratings(rows, preview_pairs(s)))
         || !s.as_object().is_some_and(|o| {
@@ -438,6 +520,7 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
                         | "vmaf_graph"
                         | "selection"
                         | "readings"
+                        | "audio"
                         | "ratings"
                 )
             })
@@ -801,7 +884,7 @@ pub fn record(root: &Path, id: &str, variant: &str, pair_dir: &Path) -> Result<V
                 .into(),
         );
     }
-    if ["vmaf", "selection", "readings", "ratings"]
+    if ["vmaf", "selection", "readings", "audio", "ratings"]
         .iter()
         .any(|key| settings.get(*key).is_some())
     {
@@ -1074,6 +1157,133 @@ mod tests {
             ]
         });
         s
+    }
+
+    #[test]
+    fn audio_requires_a_pair_and_bounds_levels_and_drift() {
+        let valid = |s: &Value| settings_ok(s, [&Value::Null; 2]);
+        let mut s = settings();
+        s["experiment"] = Value::Null;
+        let a = json!({"sampleRate":8000,"frames":4001,"binFrames":4000,
+            "channels":[[[-16,16,16],[0,0,0]],[[-0.75,0.25,0.4],[-1,1,0.5]]]});
+        let b = json!({"sampleRate":192000,"frames":1,"binFrames":JS_INT,
+            "channels":[[[0,0,0]]]});
+        let drift = json!([0, -2_000_000, 2_000_000]);
+        let expected = summary(s.clone());
+        s["audio"] = json!({"decks":[a,b],"driftUs":drift});
+        assert!(valid(&s));
+        assert_eq!(summary(s.clone()), expected);
+        s["audio"]["driftUs"] = json!([null, 0, 15]);
+        assert!(valid(&s));
+        for (pointer, values) in [
+            ("/preview/pairs", json!([[]])),
+            ("/preview/seek", json!([true])),
+            ("/preview/partial", json!([[true, false], [false, true]])),
+            ("/audio", json!([null,{},{"decks":[a,b]},{"driftUs":[]} ])),
+            (
+                "/audio/decks",
+                json!([null, [], [a], [a, b, null], [null, b], [a, null]]),
+            ),
+            (
+                "/audio/decks/0/sampleRate",
+                json!([7999, 192001, 8000.5, "8000"]),
+            ),
+            (
+                "/audio/decks/0/frames",
+                json!([0, 4000, 4001.5, JS_INT + 1]),
+            ),
+            ("/audio/decks/1/binFrames", json!([0, 1.5, JS_INT + 1])),
+            (
+                "/audio/decks/1/channels",
+                json!([null, [], [[]], [[[0, 0, 0]], [[0, 0, 0]], [[0, 0, 0]]]]),
+            ),
+            ("/audio/decks/0/channels/1", json!([null, [], [[0, 0, 0]]])),
+            (
+                "/audio/decks/0/channels/0/0",
+                json!([
+                    null,
+                    [],
+                    [0, 0],
+                    [0, 0, 0, 0],
+                    [null, 0, 0],
+                    [0, "1", 0],
+                    [0, 0, false],
+                    [1, 0, 0],
+                    [-16.1, 0, 0],
+                    [0, 16.1, 0],
+                    [0, 0, -0.1],
+                    [-16, 16, 16.00001],
+                    [0, 0, 1.1e-9],
+                    [-0.5, 0.2, 0.500000502]
+                ]),
+            ),
+            (
+                "/audio/driftUs",
+                json!([
+                    null,
+                    {},
+                    [null, null],
+                    [0, null],
+                    [0, 1, 2, 3],
+                    [1, 0],
+                    [null, -1, 0],
+                    [0, -2000001],
+                    [0, 2000001],
+                    [0, 1, 0.5],
+                    [0, 1, "1"],
+                    [0, 1, false]
+                ]),
+            ),
+        ] {
+            for value in values.as_array().unwrap() {
+                let mut bad = s.clone();
+                *bad.pointer_mut(pointer).unwrap() = value.clone();
+                assert!(!valid(&bad), "{pointer} {value}");
+            }
+        }
+        for (pointer, key) in [("/audio", "envelope"), ("/audio/decks/0", "samples")] {
+            let mut bad = s.clone();
+            bad.pointer_mut(pointer).unwrap()[key] = json!([0]);
+            assert!(!valid(&bad));
+        }
+        for bin in [
+            json!([0, 0, 1e-9]),
+            json!([-0.5, 0.2, 0.5000005005]),
+            json!([-0.2, 0.5, 0.5000005005]),
+        ] {
+            s["audio"]["decks"][0]["channels"][0][0] = bin;
+            assert!(valid(&s));
+        }
+        s["audio"]["driftUs"] = json!([]);
+        s["preview"]["seek"] = json!(true);
+        s["preview"]["partial"][1] = json!(true);
+        for decks in [json!([null, b]), json!([a, null])] {
+            s["audio"]["decks"] = decks;
+            assert!(valid(&s));
+        }
+        s["audio"]["decks"] = json!([null, null]);
+        assert!(!valid(&s));
+    }
+
+    #[test]
+    fn audio_caps_long_reports() {
+        let deck = json!({"sampleRate":48000,"frames":JS_INT,"binFrames":JS_INT.div_ceil(160),
+            "channels":[vec![[0,0,0];160]]});
+        let mut s = settings();
+        s["audio"] = json!({"decks":[deck,deck],"driftUs":vec![0;21_000]});
+        assert!(settings_ok(&s, [&Value::Null; 2]));
+        s["audio"]["driftUs"]
+            .as_array_mut()
+            .unwrap()
+            .push(Value::Null);
+        assert!(!settings_ok(&s, [&Value::Null; 2]));
+        s["audio"]["driftUs"] = json!([]);
+        s["audio"]["decks"][0]["binFrames"] = json!(JS_INT.div_ceil(161));
+        s["audio"]["decks"][0]["channels"][0]
+            .as_array_mut()
+            .unwrap()
+            .push(json!([0, 0, 0]));
+        assert!(!settings_ok(&s, [&Value::Null; 2]));
     }
 
     #[test]

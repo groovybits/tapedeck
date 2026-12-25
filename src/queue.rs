@@ -74,9 +74,16 @@ pub fn import_queue(root: &Path, title: &str, export: &Path, pin: &str) -> Resul
         .into_iter()
         .chain(items)
         .any(|entry| {
-            ["vmaf", "vmaf_graph", "selection", "readings", "ratings"]
-                .iter()
-                .any(|key| entry.get(*key).is_some() || entry["settings"].get(*key).is_some())
+            [
+                "vmaf",
+                "vmaf_graph",
+                "selection",
+                "readings",
+                "audio",
+                "ratings",
+            ]
+            .iter()
+            .any(|key| entry.get(*key).is_some() || entry["settings"].get(*key).is_some())
         })
     {
         return Err("Queue metadata cannot include VMAF evidence or review data".into());
@@ -278,6 +285,7 @@ mod tests {
         for (key, value) in [
             ("selection", json!({"previewPair":0})),
             ("readings", json!([[2, 1.5]])),
+            ("audio", json!({"decks":[null,null],"driftUs":[]})),
             ("ratings", json!([{"type":"audio","score":3,"pair":null}])),
         ] {
             for pointer in ["", "/source", "/variants/0", "/variants/1"] {

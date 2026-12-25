@@ -144,13 +144,18 @@ def test(tmp):
     scores = dict(vmaf=dict(evidence('VB01'), scored=2), vmaf_graph=graph)
     readings = [[0, 0], [64, 65025], [5, 3.25]]
     ratings = [dict(type='overall', score=4, pair=None), dict(type='detail', score=2, pair=3)]
-    annotated = dict(MEASURED, readings=readings, ratings=ratings)
+    deck = dict(sampleRate=48000, frames=48000, binFrames=24000,
+                channels=[[[-0.8, 0.65, 0.3], [-0.5, 0.5, 0.27]]])
+    audio = dict(decks=[deck, deck], driftUs=[None, 0, 23, -12])
+    annotated = dict(MEASURED, readings=readings, ratings=ratings, audio=audio)
     # Same measurements, different positions. Neither the experiment's pair
     # nor the sparse source indices identify the cursor in either report.
     first_selection = dict(previewPair=0, quality=dict(row=1, metric='integer_motion3'))
     second_selection = dict(previewPair=1, quality=dict(row=0, metric='v1'))
     sequence = [('VB01', FLAGGED), ('VB01', MEASURED), ('VB02', FLAGGED),
                 ('VB01', MEASURED), ('VB01', UNPAIRED),
+                ('VB02', dict(FLAGGED, audio=dict(decks=[None, deck], driftUs=[]))),
+                ('VB02', dict(MEASURED, audio=audio)),
                 ('VB02', dict(MEASURED, readings=readings)),
                 ('VB02', dict(MEASURED, ratings=ratings)),
                 ('VB02', dict(MEASURED, selection=dict(previewPair=2))),
@@ -184,14 +189,17 @@ def test(tmp):
             doc['settings'] = settings
             if variant == 'VB01' and 'vmaf' in settings:
                 reject_invalid(library, tape_id, pair, doc)
-            if 'selection' in settings and 'vmaf' not in settings:
-                # A preview-only selection cannot claim another track's review.
+            if ('selection' in settings or 'audio' in settings) and 'vmaf' not in settings:
+                # Preview-only data cannot claim another track's review.
                 foreign = dict(doc, review_id=expected['VB01'][-1]['review_id'])
                 (pair / 'Tape.json').write_text(json.dumps(foreign))
                 run('record', library, tape_id, variant, pair, reject=True)
             if settings.get('selection') == first_selection:
                 before = set(library.iterdir())
                 for invalid in (dict(readings=readings[:2]), dict(readings=readings + [[0, 0]]),
+                                dict(audio=None), dict(audio=dict(audio, samples=[0, 1])),
+                                dict(audio=dict(audio, driftUs=[0, None])),
+                                dict(audio=dict(audio, driftUs=[None, 1, 0])),
                                 dict(ratings=[dict(type='audio', score=4, pair=0)]),
                                 dict(ratings=[dict(type='overall', score=3)])):
                     bad = dict(doc, settings=dict(settings, **invalid))
@@ -242,7 +250,7 @@ def test(tmp):
     assert {p.name: p.read_bytes() for p in existing.iterdir()} == before
     assert run('verify', restored, tape_id) == saved
     reject_reassigned_report(tmp, restored, tape_id)
-    print(f'PASS {len(history)} reviews, readings, ratings, saved preview pairs and quality positions, '
+    print(f'PASS {len(history)} reviews, readings, ratings, audio levels and drift, saved preview pairs and quality positions, '
           'distinct IDs for repeated settings, latest and historical pairs, '
           'portable summaries, VMAF alone and with zero preview pairs, rejected selectors, '
           'wrong media, programs, transport labels and re-pinned variant tampering')

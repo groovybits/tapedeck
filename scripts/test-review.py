@@ -200,6 +200,9 @@ def test(tmp, args):
     prior_rows = json.loads(run(CLI, 'reviews', library, prior['id'], 'VB03'))
     earlier = json.loads((pair/'Tape.json').read_bytes())
     del doc['settings']['vmaf']
+    # Synthetic audio summaries exercise portability on the second revision.
+    deck = dict(sampleRate=48000, frames=48000, binFrames=48000, channels=[[[-0.5, 0.5, 0.2]]])
+    doc['settings']['audio'] = dict(decks=[deck, deck], driftUs=[0, None, -10])
     doc['settings']['preview']['pairs'].insert(1, [1, 1])
     doc['settings']['preview']['pairs'][2][1] = 2
     doc['settings']['preview']['timesUs'][1].insert(1, 41667)
@@ -246,7 +249,7 @@ def test(tmp, args):
             dict(variant='VB03', parent=first['id'], pairs=2, review_id=previous),
             dict(variant='VB03', parent=prior['id'], pairs=3, review_id=key)]
         assert result['selected_review_id'] == (key if i == 2 else None)
-    print('PASS four real encodes, worker receipts and two reviews restored in separate processes')
+    print('PASS four real encodes, worker receipts and two reviews with audio only in the second')
 
     # A single-track rerun is renumbered VB01. Its receipt must still identify VB03.
     replay = tmp/'replay'

@@ -18,7 +18,7 @@ The [open command](../README.md#reopen-a-measured-comparison) creates a new priv
 | --- | --- |
 | `A.mp4` | Verified master, including any material before the encoded excerpt |
 | `B.mp4` | Verified selected encode |
-| `Tape.json` | VideoBench A/B manifest, deck SHA-256 and sizes, start milliseconds, optional length, saved preview, readings, ratings, VMAF scores, graph rows and viewing selections when available |
+| `Tape.json` | VideoBench A/B manifest, deck SHA-256 and sizes, start milliseconds, optional length, saved preview, readings, ratings, audio levels and drift, VMAF scores, graph rows and viewing selections when available |
 | `Review.json` | `ensomnia.review.v2` receipt with the source tape ID, selected variant ID, selected review ID when present, SHA-256 of the exact Tape.json bytes, recipe, all track readbacks and review history |
 
 The actual extensions follow the library files. The supported set is MP4, MOV and WebM. The browser pair reader has a 256 MiB limit per recording. The manifest uses the existing VideoBench `groovy-tape/1` interchange format. No background service or upload is needed.
@@ -64,6 +64,29 @@ For example, with two matched pairs, the detail rating below refers to the secon
 
 Save numbers as JSON numbers. Only a rating’s `pair` may be null. An empty array, a missing pair key or an out-of-range value fails validation.
 
+## Preview audio levels and drift
+
+An individual review with at least one matched preview pair may include `settings.audio` even when there are no picture readings. Omit the field when unavailable. An explicit `null` is invalid. This example saves one channel from A and leaves B unmeasured.
+
+```json
+{
+  "audio": {
+    "decks": [
+      {"sampleRate":48000,"frames":48000,"binFrames":24000,"channels":[[[-0.8,0.65,0.3],[-0.5,0.5,0.27]]]},
+      null
+    ],
+    "driftUs": []
+  }
+}
+```
+
+- The only audio keys are `decks` and `driftUs`. Save exactly two deck entries in A/B order. At most one may be `null`. Each measured deck requires exactly the four keys above. Raw samples, envelopes and other fields are invalid.
+- `sampleRate` is an integer from 8,000 to 192,000 Hz. Both `frames` and `binFrames` are integers from 1 through 9,007,199,254,740,991. Each of the one or two channels has exactly `ceil(frames / binFrames)` bins, from 1 through 160. A shorter final bin counts.
+- Each bin holds three finite numbers `[min, max, rms]` with `-16 ≤ min ≤ max ≤ 16` and `0 ≤ rms ≤ 16`. RMS cannot exceed the bin’s peak magnitude beyond the rounding tolerance of `rms ≤ max(abs(min), abs(max)) × 1.000001 + 1e-9`.
+- Use `driftUs: []` when drift is unavailable. A nonempty array requires measurements from both decks, `seek: false` and `partial: [false, false]`. Keep at most 21,000 entries and at most `ceil(4 × A.frames / A.sampleRate)`. Each entry is an integer from −2,000,000 to 2,000,000 microseconds or a `null` gap. At least two entries must be numbers. The first measured value sets the baseline and must be zero, even after initial gaps, as in `[null, 0, 23, -12]`.
+
+Reopening or restoring a revision keeps its audio values and gaps. History summaries, receipts and worker recipes omit them. A rerun starts with no saved reviews.
+
 ## Saved viewing positions
 
 Each measured review can include `settings.selection` in `Tape.json`. For example, the following selection opens the second matched preview pair and the first graph row with the `v1` metric.
@@ -79,7 +102,7 @@ Save either field or both. Omit `selection` when neither is available. Empty obj
 
 `tapedeck open LIBRARY ID VARIANT OUTPUT --review REVIEW_ID` restores the positions saved with the requested review. Omitting `--review` restores the latest review for the chosen track. Earlier reviews without positions reopen unchanged. The history summary and receipt omit the positions.
 
-TapeDeck verifies positions, readings and ratings with the rest of the report during recording, reading and restore. A non-null `review_id` supplied with these fields must belong to this tape and track. Queue imports reject `selection`, `readings` and `ratings` on the queue, source or any variant, including each direct `settings` object.
+TapeDeck verifies positions, readings, ratings and audio with the rest of the report during recording, reading and restore. A non-null `review_id` supplied with these fields must belong to this tape and track. Queue imports reject `selection`, `readings`, `ratings` and `audio` on the queue, source or any variant, including each direct `settings` object.
 
 ## Full-file VMAF
 

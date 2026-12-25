@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn restore_rechecks_vmaf_and_selection_against_the_archived_variant() -> Result<()> {
+    fn restore_rechecks_vmaf_selection_and_audio_against_the_archived_variant() -> Result<()> {
         use serde_json::json;
         run(async {
             let store = InMemory::new();
@@ -493,8 +493,11 @@ mod tests {
             let parent = original["id"].as_str().unwrap();
             archive::open_pair(&local, parent, "VB01", &pair)?;
             let mut doc: Value = serde_json::from_slice(&fs::read(pair.join("Tape.json"))?)?;
-            doc["settings"]["preview"] = json!({"timesUs":[[1],[2]],"pairs":[],
+            doc["settings"]["preview"] = json!({"timesUs":[[1],[2]],"pairs":[[0,0]],
                 "skipped":[false,false],"partial":[false,false],"truncated":[false,false],"seek":false});
+            let deck = json!({"sampleRate":48000,"frames":48000,"binFrames":48000,
+                "channels":[[[-0.8,0.65,0.3]]]});
+            doc["settings"]["audio"] = json!({"decks":[deck,deck],"driftUs":[0,null,23]});
             doc["settings"]["vmaf"] = json!({
                 "schema":"videobench.vmaf.v1","scope":"full-files",
                 "engine":"videobench-web-vmaf/2","version":"3.2.1","player":"0.5.10",
@@ -524,10 +527,13 @@ mod tests {
             assert_eq!(result["settings"], doc["settings"]);
 
             saved.as_object_mut().unwrap().remove("id");
-            // Re-pin the report after assigning a different encode or using
-            // a source frame number as the row. Every object digest matches.
-            for (variant, index) in [("VB02", 0), ("VB01", 3)] {
+            // Re-pin after changing the encode, graph row or audio drift.
+            // Every object digest matches, but the report must still fail.
+            for (variant, index, drift) in
+                [("VB02", 0, 23), ("VB01", 3, 23), ("VB01", 0, 2_000_001)]
+            {
                 doc["settings"]["selection"]["quality"]["row"] = json!(index);
+                doc["settings"]["audio"]["driftUs"][2] = json!(drift);
                 let report = Bytes::from(serde_json::to_vec(&doc["settings"])?);
                 let row = &mut saved["experiment"]["history"][0];
                 row["variant"] = json!(variant);
