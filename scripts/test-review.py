@@ -111,7 +111,59 @@ try replay()
     check_replay('Mac QuickEncodes', movie, json.loads(receipt.read_bytes()), original)
 
 
-def isolated_store(tmp, library, saved, engine, image):
+def inventory(folder):
+    return {file.relative_to(folder): digest(file) for file in folder.rglob('*') if file.is_file()}
+
+
+def upgrade(tmp, library, revisions, client, previous):
+    # A tape includes its reports, but earlier IDs need independent backups.
+    old, new = run(previous, '--version'), run(CLI, '--version')
+    assert old != new, 'Select two different TapeDeck versions'
+    before = inventory(library)
+    for item in revisions:
+        run(previous, 'save', library, item['id'], 'before', env=client)
+    for item in revisions:
+        assert json.loads(run(CLI, 'verify', library, item['id'])) == item
+    assert inventory(library) == before
+
+    # Record a new rating after upgrading and recover that revision separately.
+    latest = revisions[-1]['id']
+    pair = tmp / 'changed'
+    run(CLI, 'open', library, latest, 'VB03', pair)
+    path = pair / 'Tape.json'
+    doc = json.loads(path.read_bytes())
+    doc['settings']['ratings'].append(dict(type='motion', score=5, pair=1))
+    path.write_text(json.dumps(doc))
+    updated = json.loads(run(CLI, 'record', library, latest, 'VB03', pair))
+    key = updated['id']
+    assert key != latest
+    assert {path: value for path, value in inventory(library).items() if path.parts[0] != key} == before
+    fresh = tmp / 'after'
+    result = json.loads(run(CLI, 'backup', library, key, 'after', fresh, env=client))
+    assert result['verified'] and result['reviews'] == 3
+    assert json.loads(run(CLI, 'verify', fresh, key)) == updated
+    assert inventory(fresh / key) == inventory(library / key)
+    run(CLI, 'open', fresh, key, 'VB03', tmp / 'new-rating')
+    assert json.loads((tmp / 'new-rating' / 'Tape.json').read_bytes())['settings'] == doc['settings']
+
+    # Restore the original IDs twice. Rollback never touches the upgraded library.
+    for reader, name in ((CLI, 'clean'), (previous, 'rollback')):
+        target = tmp / name
+        for item in revisions:
+            run(reader, 'restore', target, item['id'], 'before', env=client)
+            assert json.loads(run(reader, 'verify', target, item['id'])) == item
+        assert inventory(target) == before
+        run(reader, 'open', target, latest, 'VB03', tmp / (name + '-pair'))
+        run(reader, 'recipe', target, latest, tmp / (name + '-recipe'))
+    assert inventory(tmp / 'clean-pair') == inventory(tmp / 'rollback-pair')
+    assert inventory(tmp / 'clean-recipe') == inventory(tmp / 'rollback-recipe')
+    assert json.loads(run(CLI, 'verify', library, key)) == updated
+    print(f'PASS {old} to {new}, original {len(revisions)} revisions and {len(before)} files '
+          'restored exactly on both versions, new rating recovered separately')
+
+
+def isolated_store(tmp, library, revisions, engine, image, previous):
+    saved = revisions[-1]
     # Run only an operator-selected local test image. No mounts or existing buckets.
     env = dict(PATH=os.environ['PATH'], HOME=os.environ['HOME'],
                MINIO_ROOT_USER=secrets.token_hex(12), MINIO_ROOT_PASSWORD=secrets.token_hex(24),
@@ -152,6 +204,8 @@ bucket="studio-test"
 s.create_bucket(Bucket=bucket)
 s.put_object(Bucket=bucket,Key=sys.argv[1],Body=sys.stdin.buffer.read(),Metadata={"seed":"first"})
 ''', key], input=first, env=env, check=True, timeout=30)
+        if previous:
+            upgrade(tmp, library, revisions, client, previous)
         for _ in range(2):
             assert json.loads(run(CLI, 'check-store', 'lab', env=client))['marker_verified']
         target = tmp / 'restored'
@@ -200,13 +254,14 @@ def test(tmp, args):
     assert all(r['status'] in ('match', 'info') for r in check['rows'])
     run('python3', '-IB', args.bench/'tools/queue-tape.py', 'export', queue, exported)
     pin = digest(exported / 'Queue.json')
-    assert json.loads(run(CLI, 'setup', library))['library'] == str(library)
-    run(CLI, 'setup', library, reject=True)
-    first = json.loads(run(CLI, 'import-queue', library, 'Generated test', exported, pin))
+    writer = args.previous or CLI
+    assert json.loads(run(writer, 'setup', library))['library'] == str(library)
+    run(writer, 'setup', library, reject=True)
+    first = json.loads(run(writer, 'import-queue', library, 'Generated test', exported, pin))
     assert first['experiment']['recipe'] == recipe
     assert first['experiment']['tracks'] == json.loads((exported/'Queue.json').read_bytes())['variants']
     pair = tmp/'selected'
-    run(CLI, 'open', library, first['id'], 'VB03', pair)
+    run(writer, 'open', library, first['id'], 'VB03', pair)
     # Simulate a measured preview with an unpaired A sample. These observations
     # exercise the interchange format, they do not assess matcher accuracy.
     doc = json.loads((pair/'Tape.json').read_bytes())
@@ -224,25 +279,29 @@ def test(tmp, args):
         target=[320,180], signal='bt709', assumed709=[True,True], kernel='bicubic', format='yuv420p')
     doc['settings']['vmaf'] = offline
     (pair/'Tape.json').write_text(json.dumps(doc))
-    prior = json.loads(run(CLI, 'record', library, first['id'], 'VB03', pair))
-    prior_rows = json.loads(run(CLI, 'reviews', library, prior['id'], 'VB03'))
+    prior = json.loads(run(writer, 'record', library, first['id'], 'VB03', pair))
+    prior_rows = json.loads(run(writer, 'reviews', library, prior['id'], 'VB03'))
     earlier = json.loads((pair/'Tape.json').read_bytes())
     del doc['settings']['vmaf']
     del doc['settings']['selection']
     # Synthetic audio summaries exercise portability on the second revision.
     deck = dict(sampleRate=48000, frames=48000, binFrames=48000, channels=[[[-0.5, 0.5, 0.2]]])
     doc['settings']['audio'] = dict(decks=[deck, deck], driftUs=[0, None, -10])
+    doc['settings']['readings'] = [[0, 0], [4, 2.5], [2, 1]]
+    doc['settings']['ratings'] = [dict(type='overall', score=4, pair=None),
+                                  dict(type='detail', score=3, pair=2)]
     doc['settings']['preview']['pairs'].insert(1, [1, 1])
     doc['settings']['preview']['pairs'][2][1] = 2
     doc['settings']['preview']['timesUs'][1].insert(1, 41667)
     (pair/'Tape.json').write_text(json.dumps(doc))
-    saved = json.loads(run(CLI, 'record', library, prior['id'], 'VB03', pair))
+    saved = json.loads(run(writer, 'record', library, prior['id'], 'VB03', pair))
     for folder in (queue, exported, pair):
         shutil.rmtree(folder)
     source.unlink()
     config.unlink()
     if args.minio_image:
-        library = isolated_store(tmp, library, saved, args.engine, args.minio_image)
+        library = isolated_store(tmp, library, [first, prior, saved], args.engine,
+                                 args.minio_image, args.previous)
     assert json.loads(run(CLI, 'verify', library, saved['id'])) == saved
     rows = json.loads(run(CLI, 'reviews', library, saved['id'], 'VB03'))
     assert len(rows) == 2 and rows[:1] == prior_rows
@@ -327,6 +386,10 @@ if __name__ == '__main__':
     parser.add_argument('--lab-root', type=Path, help='Temporary output volume for the standalone lab and its free space reserve')
     parser.add_argument('--native', action='store_true', help='Reopen and replay the recipe with the macOS reader and encoder')
     parser.add_argument('--minio-image', help='Local test image including MinIO, Python 3 and boto3')
+    parser.add_argument('--previous', type=Path, help='Earlier TapeDeck CLI for an upgrade and rollback test')
     parser.add_argument('--engine', choices=['podman','docker'], default='podman')
+    args = parser.parse_args()
+    if args.previous and not args.minio_image:
+        parser.error('--previous requires --minio-image')
     with tempfile.TemporaryDirectory() as folder:
-        test(Path(folder).resolve(),parser.parse_args())
+        test(Path(folder).resolve(), args)
