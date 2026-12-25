@@ -4,6 +4,14 @@
 
 Each entry below points to an existing source tag. A suite release can reuse the same component. Older entries also cover source tags without standalone packages.
 
+## suite-v0.8.0
+
+**Reopen a saved experiment**
+
+Restore the master and its encodes in a separate library. Use the saved review to revisit a picture or gap and check the available measurements. Keep credentials and access decisions outside the media export.
+
+[Suite release](https://github.com/groovybits/videobench/releases/tag/suite-v0.8.0) · [Source versions](https://github.com/groovybits/videobench/blob/suite-v0.8.0/suite.json) · [Tagged source](https://github.com/groovybits/tapedeck/tree/suite-v0.8.0)
+
 ## suite-v0.7.0
 
 Perception Studio 0.7.0 pairs TapeDeck 0.7.0 with VideoBench 0.7.0.

@@ -1,5 +1,9 @@
 # TapeDeck changes
 
+## 0.8.0 · Reopen a saved experiment
+
+Restore the master and its encodes in a separate library. Use the saved review to revisit a picture or gap and check the available measurements. Keep credentials and access decisions outside the media export.
+
 ## 0.7.0 release candidate · Compare, repeat and recover a review
 
 * Compare two saved reviews of the same encode. Check the time windows, unpaired samples and capture warnings, then reopen either result by review ID.
