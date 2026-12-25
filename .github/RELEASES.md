@@ -4,6 +4,14 @@
 
 Each entry below points to an existing source tag. A suite release can reuse the same component. Older entries also cover source tags without standalone packages.
 
+## suite-v1.0.0
+
+**Restore a reviewed comparison across versions**
+
+Check the media, settings, ratings and measurements after restoring a saved revision. Use a separate backup for each revision you need to keep. Share a review through a new object path so an earlier link cannot open a replacement.
+
+[Suite release](https://github.com/groovybits/videobench/releases/tag/suite-v1.0.0) · [Source versions](https://github.com/groovybits/videobench/blob/suite-v1.0.0/suite.json) · [Tagged source](https://github.com/groovybits/tapedeck/tree/suite-v1.0.0)
+
 ## suite-v0.9.0
 
 **Keep the reviewed version with the export**

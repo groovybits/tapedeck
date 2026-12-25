@@ -49,15 +49,9 @@ The [two-encode recovery exercise](docs/recover-program.md) uses one program wit
 
 Keep decisions and source links outside the media backup. A packet review can identify one selected audio PID. Caption and artwork references are file digests only. Delivery, scheduled expiry and viewer access enforcement remain future work.
 
-## 0.8.0 · Broadcast and streaming exchange
+## 0.8.0 · Review and share recordings
 
-Keep track of the selected program and its clocks, audio, captions and cues as it moves from MPEG-TS to HLS and back.
-
-**Planned local recording option.** Start a phone camera, desktop webcam or screen recording from either VideoBench tuner. Choose a front or rear camera, or share a supported screen, window or tab. Ask for permission when recording starts, show a preview and stop control, and leave the other tuner running if access is denied or sharing stops. Keep the finished clip local for comparison, VMAF and saving to TapeDeck. These inputs are planned for 0.8.0.
-
-**Available today** · [Reopen a measured pair](docs/workflows.md#measure-and-record-a-pair) in VideoBench and [share an exported report](https://github.com/groovybits/videobench/blob/main/SHARING.md). TapeDeck's S3 and MinIO commands keep backups private.
-
-**Sharing goals for 0.8.0** · Choose a saved review and prepare a static copy or a link to recreate the comparison in VideoBench. Check the selected revision, cues and measurements before sharing. Keep ratings optional and source recordings private by default. Verify a free local handoff and a post with a restricted link from the author's own file service.
+Reopen a [measured pair](docs/workflows.md#measure-and-record-a-pair) and [share an exported report](https://github.com/groovybits/videobench/blob/main/SHARING.md). Keep source recordings private by default. Store a separate backup for each review in MinIO or S3.
 
 ## 0.9.0 · Recording and playback
 
@@ -72,3 +66,5 @@ Verify a clean installation, an upgrade and a rollback with a populated library.
 ## After 1.0.0 · Station rehearsal
 
 Use the same tape IDs to rehearse a station schedule. Include timed starts, pre-rolls, commercial breaks, IDs, slates, live holds, return cues, a fallback for missing media and a record of what actually played. Check a recording of the rehearsal against the schedule before enabling live output.
+
+Explore conversion between MPEG-TS and adaptive HLS while preserving timing, audio, captions and cues.

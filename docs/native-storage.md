@@ -1,6 +1,6 @@
 # Save a TapeDeck recording in private MinIO or S3
 
-**The 0.9.0 backs up the selected tape and its reviews.** Keep exported [outlet decisions](rights.md#recover-the-decision) and [source links](recover-program.md) separately, with their IDs in a trusted record. Restoring a tape alone grants no outlet eligibility.
+**TapeDeck 1.0.0 backs up the selected tape and its reviews.** Keep exported [outlet decisions](rights.md#recover-the-decision) and [source links](recover-program.md) separately, with their IDs in a trusted record. Restoring a tape alone grants no outlet eligibility.
 
 Local TapeDeck operations need no cloud account. An explicit save transfers the selected tape’s title, master, variants and checksums to the configured bucket. Use recordings you have permission to store there. Keep a separate copy of the **tape ID** from ingest and the prefix you choose. The ID pins the exact manifest required for restore.
 
