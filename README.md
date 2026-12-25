@@ -6,7 +6,7 @@ TapeDeck keeps a master recording, its encodes and their reviews together in a p
 
 **[Suite 0.6.0 source](https://github.com/groovybits/tapedeck/tree/e95665bc4b04d2713380335153d8f9d552b4b145)** · **0.7.0 in development**
 
-This checkout adds side-by-side review history, [saved picture, transport and VMAF graphs](docs/reviews.md#picture-and-transport-graphs) and recipe export for 0.7.0.
+This checkout adds side-by-side review history, [saved picture, transport and VMAF graphs](docs/reviews.md#picture-and-transport-graphs), recipe export and [private release decisions by outlet](docs/rights.md) for 0.7.0.
 
 **[Try the live player](https://ensomnia.net/lab/videobench/)** · Start with **Test Signals → Quick test card → Run reel**. For your own clips, use **TapeDeck** to keep the decks together. The browser shelf and the Rust library are separate stores.
 

@@ -351,6 +351,67 @@ mod tests {
     }
 
     #[test]
+    fn restored_tape_requires_explicit_rights_import_and_intact_evidence() -> Result<()> {
+        use archive::rights;
+        use serde_json::json;
+        run(async {
+            let tmp = tempfile::tempdir()?;
+            let local = tmp.path().join("source");
+            let restored = tmp.path().join("restored");
+            let pair = tmp.path().join("pair");
+            let rules = tmp.path().join("rules.json");
+            let export = tmp.path().join("portable");
+            let [a, b] = ["a.mp4", "b.mp4"].map(|s| tmp.path().join(s));
+            fs::write(&a, b"master")?;
+            fs::write(&b, b"first")?;
+            let original = archive::ingest(&local, "Test", &a, &[b])?;
+            let parent = original["id"].as_str().unwrap();
+            archive::open_pair(&local, parent, "VB01", &pair)?;
+            let file = pair.join("Tape.json");
+            let mut doc: Value = serde_json::from_slice(&fs::read(&file)?)?;
+            doc["settings"]["preview"] = json!({"timesUs":[[1],[2]],"pairs":[[0,0]],
+                "skipped":[false,false],"partial":[false,false],"truncated":[false,false],"seek":false});
+            fs::write(&file, serde_json::to_vec(&doc)?)?;
+            let tape = archive::record(&local, parent, "VB01", &pair)?;
+            let id = tape["id"].as_str().unwrap();
+            let rows = archive::reviews(&local, id, "VB01")?;
+            let review = rows[0]["review_id"].as_str().unwrap();
+            let mut request = json!({"title_id":"show","episode_id":"pilot",
+                "status":"approved","grants":["vod"],"program":101});
+            // No original transport evidence in this preview.
+            fs::write(&rules, serde_json::to_vec(&request)?)?;
+            assert!(rights::record(&local, id, "VB01", review, &rules).is_err());
+            request.as_object_mut().unwrap().remove("program");
+            fs::write(&rules, serde_json::to_vec(&request)?)?;
+            let decision = rights::record(&local, id, "VB01", review, &rules)?;
+            let key = decision["rights_id"].as_str().unwrap();
+            rights::export(&local, id, "VB01", key, &export)?;
+            assert_eq!(
+                round_trip(&InMemory::new(), &local, id, "lab", &restored).await?,
+                tape
+            );
+            assert!(rights::check(&restored, id, "VB01", key, "vod").is_err());
+            assert!(rights::import(&restored, id, "VB01", &"0".repeat(64), &export).is_err());
+            let media = restored.join(id).join("VB01.mp4");
+            fs::write(&media, b"other")?;
+            assert!(rights::import(&restored, id, "VB01", key, &export).is_err());
+            assert!(!restored.join("rights").exists());
+            fs::write(&media, b"first")?;
+            assert_eq!(
+                rights::import(&restored, id, "VB01", key, &export)?,
+                decision
+            );
+            assert_eq!(
+                rights::check(&restored, id, "VB01", key, "vod")?["eligible"],
+                true
+            );
+            assert!(rights::check(&restored, id, "VB01", key, "live").is_err());
+            assert_eq!(archive::verify(&restored, id)?, tape);
+            Ok(())
+        })
+    }
+
+    #[test]
     fn fixed_marker_reused_without_overwrite() -> Result<()> {
         run(async {
             let store = InMemory::new();

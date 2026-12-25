@@ -8,6 +8,7 @@ repository = "https://github.com/groovybits/tapedeck"
 description = "Perception Studio recording library and local review player"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 # Preserve browser binary64 graph values and half-milli score boundaries.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"

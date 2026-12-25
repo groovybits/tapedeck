@@ -3,7 +3,7 @@ use std::{
     env,
     path::{Path, PathBuf},
 };
-use tapedeck::{archive, catalog, remote, server};
+use tapedeck::{archive, archive::rights, catalog, remote, server};
 const USAGE: &str = "tapedeck setup NEW_LIBRARY
 tapedeck check-store PREFIX   (write and read a fixed test marker, no media)
 tapedeck backup LIBRARY ID PREFIX NEW_LIBRARY   (upload, restore and verify a new copy)
@@ -13,6 +13,11 @@ tapedeck recipe LIBRARY ID OUTPUT [--variant VARIANT]
 tapedeck reviews LIBRARY ID VARIANT
 tapedeck open LIBRARY ID VARIANT OUTPUT [--review REVIEW_ID]
 tapedeck record LIBRARY ID VARIANT PAIR
+tapedeck rights-record LIBRARY ID VARIANT REVIEW_ID RULES.json
+tapedeck rights-show LIBRARY ID VARIANT RIGHTS_ID
+tapedeck rights-check LIBRARY ID VARIANT RIGHTS_ID OUTLET
+tapedeck rights-export LIBRARY ID VARIANT RIGHTS_ID NEW_FOLDER
+tapedeck rights-import LIBRARY ID VARIANT RIGHTS_ID FOLDER
 tapedeck list LIBRARY [QUERY]
 tapedeck verify LIBRARY ID
 tapedeck save LIBRARY ID PREFIX
@@ -100,6 +105,37 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         (Some("record"), [id, variant, pair]) => {
             archive::record(root, &utf8(id)?, &utf8(variant)?, Path::new(pair))?
         }
+        (Some("rights-record"), [id, variant, review, rules]) => rights::record(
+            root,
+            &utf8(id)?,
+            &utf8(variant)?,
+            &utf8(review)?,
+            Path::new(rules),
+        )?,
+        (Some("rights-show"), [id, variant, key]) => {
+            rights::show(root, &utf8(id)?, &utf8(variant)?, &utf8(key)?)?
+        }
+        (Some("rights-check"), [id, variant, key, outlet]) => rights::check(
+            root,
+            &utf8(id)?,
+            &utf8(variant)?,
+            &utf8(key)?,
+            &utf8(outlet)?,
+        )?,
+        (Some("rights-export"), [id, variant, key, output]) => rights::export(
+            root,
+            &utf8(id)?,
+            &utf8(variant)?,
+            &utf8(key)?,
+            Path::new(output),
+        )?,
+        (Some("rights-import"), [id, variant, key, input]) => rights::import(
+            root,
+            &utf8(id)?,
+            &utf8(variant)?,
+            &utf8(key)?,
+            Path::new(input),
+        )?,
         (Some("list"), args) if args.len() <= 1 => {
             let mut rows = archive::catalog(root)?;
             if let Some(value) = args.first() {

@@ -31,6 +31,8 @@ pub use queue::import_queue;
 #[path = "review.rs"]
 mod review;
 pub use review::{export_recipe, open_pair, open_review, record, reviews};
+#[path = "rights.rs"]
+pub mod rights;
 
 pub(crate) fn valid_id(id: &str) -> bool {
     id.len() == 64

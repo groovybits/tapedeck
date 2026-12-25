@@ -816,7 +816,7 @@ impl Stage<'_> {
     }
 }
 
-fn pair<'a>(tape: &'a Value, variant: &str) -> Result<[&'a Value; 2]> {
+pub(super) fn pair<'a>(tape: &'a Value, variant: &str) -> Result<[&'a Value; 2]> {
     let v = tape["variants"]
         .as_array()
         .unwrap()
@@ -888,7 +888,24 @@ fn receipt_row(tape: &Value, row: &Value) -> Value {
            "parent":row["parent"],"pairs":row["pairs"]})
 }
 
-fn load_review(dir: &File, tape: &Value, row: &Value) -> Result<Value> {
+pub(super) fn select_review<'a>(
+    tape: &'a Value,
+    variant: &str,
+    requested: Option<&str>,
+) -> Result<Option<&'a Value>> {
+    let mut candidates = history(tape).iter().filter(|row| row["variant"] == variant);
+    Ok(match requested {
+        None => candidates.next_back(),
+        Some(key) if valid_id(key) => Some(
+            candidates
+                .find(|row| review_id(tape, row) == key)
+                .ok_or("Review does not belong to this tape and variant")?,
+        ),
+        Some(_) => return Err("Choose a full review ID from tapedeck reviews".into()),
+    })
+}
+
+pub(super) fn load_review(dir: &File, tape: &Value, row: &Value) -> Result<Value> {
     read_settings(
         at(dir, row["file"].as_str().unwrap().as_ref(), libc::O_RDONLY)?,
         tape,
@@ -997,18 +1014,7 @@ pub fn open_review(
     let tape = with_experiment(&base, id)?;
     let members = pair(&tape, variant)?;
     let dir = at(&base, id.as_ref(), DIR)?;
-    let mut candidates = history(&tape)
-        .iter()
-        .filter(|row| row["variant"] == variant);
-    let selected = match requested {
-        None => candidates.next_back(),
-        Some(key) if valid_id(key) => Some(
-            candidates
-                .find(|row| review_id(&tape, row) == key)
-                .ok_or("Review does not belong to this tape and variant")?,
-        ),
-        Some(_) => return Err("Choose a full review ID from tapedeck reviews".into()),
-    };
+    let selected = select_review(&tape, variant, requested)?;
     // Reject missing or damaged selections before staging either recording.
     let preview = selected
         .map(|row| load_review(&dir, &tape, row))

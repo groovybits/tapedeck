@@ -119,6 +119,10 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -v "$PWD/library:/libr
 
 Podman accepts the same build and run arguments. The container defaults to UID 65532. The example passes your UID and GID for a library you own. Check the user namespace mapping if the container cannot read a private folder. On Linux use host networking to serve through the host loopback interface. A forwarded port alone cannot reach a loopback listener inside an isolated container. On macOS run the viewer natively.
 
+## Check a release decision
+
+[Record and verify separate outlet grants](rights.md) for one measured cut in the 0.7 development CLI. Export the chosen decision separately before a backup. A fresh tape restore carries no automatic approval.
+
 ## Private backups
 
 Store the tape ID and storage prefix separately from the recordings for each revision you want to recover. [Try a backup and open the recovered tape](native-storage.md#try-a-backup-and-open-the-recovered-tape) before relying on the copy.
@@ -142,6 +146,11 @@ Append the arguments below to `"$td"` or an installed `tapedeck`. Use `"$td" --h
 | `reviews LIBRARY ID VARIANT` | List saved results for one encode in order, with IDs for `--review`. |
 | `recipe LIBRARY ID OUTPUT [--variant VARIANT]` | Export a queue master and settings for one encode or the full sweep. |
 | `record LIBRARY ID VARIANT PAIR` | Verify a measured VideoBench A/B pair, create a new revision and print the new ID. Preserve the original. |
+| `rights-record LIBRARY ID VARIANT REVIEW_ID RULES.json` | Save a private draft or approval against the chosen review. Keep the printed rights ID independently. |
+| `rights-show LIBRARY ID VARIANT RIGHTS_ID` | Verify the tape and decision and display eligibility for all four outlets. |
+| `rights-check LIBRARY ID VARIANT RIGHTS_ID OUTLET` | Exit successfully only for an approved grant to broadcast, live, catch-up or vod. |
+| `rights-export LIBRARY ID VARIANT RIGHTS_ID NEW_FOLDER` | Export just the verified decision into a new private folder. |
+| `rights-import LIBRARY ID VARIANT RIGHTS_ID FOLDER` | Recheck the restored tape and the independently pinned decision before importing. |
 | `list LIBRARY [QUERY]` | Show titles, IDs, sizes and digests. Search ignores case. |
 | `serve LIBRARY [PORT]` | Serve the read-only library on loopback. Port 0 chooses a free port. |
 | `verify LIBRARY ID` | Read every declared file and compare its size and SHA-256. |
