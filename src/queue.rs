@@ -79,6 +79,8 @@ pub fn import_queue(root: &Path, title: &str, export: &Path, pin: &str) -> Resul
                 "vmaf_graph",
                 "selection",
                 "readings",
+                "picture",
+                "packets",
                 "audio",
                 "ratings",
             ]
@@ -285,6 +287,8 @@ mod tests {
         for (key, value) in [
             ("selection", json!({"previewPair":0})),
             ("readings", json!([[2, 1.5]])),
+            ("picture", json!({"side":0,"metric":"bits","decks":[[],[]]})),
+            ("packets", json!({"a":{"program":1}})),
             ("audio", json!({"decks":[null,null],"driftUs":[]})),
             ("ratings", json!([{"type":"audio","score":3,"pair":null}])),
         ] {

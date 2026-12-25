@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn restore_rechecks_vmaf_selection_and_audio_against_the_archived_variant() -> Result<()> {
+    fn restore_rechecks_graphs_and_audio_against_the_archived_variant() -> Result<()> {
         use serde_json::json;
         run(async {
             let store = InMemory::new();
@@ -498,6 +498,9 @@ mod tests {
             let deck = json!({"sampleRate":48000,"frames":48000,"binFrames":48000,
                 "channels":[[[-0.8,0.65,0.3]]]});
             doc["settings"]["audio"] = json!({"decks":[deck,deck],"driftUs":[0,null,23]});
+            let samples = json!([[null, null, 12000, 210, 450, 0, 0]]);
+            doc["settings"]["picture"] =
+                json!({"side":1,"metric":"contrast","decks":[samples,samples]});
             doc["settings"]["vmaf"] = json!({
                 "schema":"videobench.vmaf.v1","scope":"full-files",
                 "engine":"videobench-web-vmaf/2","version":"3.2.1","player":"0.5.10",
@@ -527,13 +530,17 @@ mod tests {
             assert_eq!(result["settings"], doc["settings"]);
 
             saved.as_object_mut().unwrap().remove("id");
-            // Re-pin after changing the encode, graph row or audio drift.
+            // Re-pin after changing the encode, graph row, audio drift or picture gap.
             // Every object digest matches, but the report must still fail.
-            for (variant, index, drift) in
-                [("VB02", 0, 23), ("VB01", 3, 23), ("VB01", 0, 2_000_001)]
-            {
+            for (variant, index, drift, gap) in [
+                ("VB02", 0, 23, 0),
+                ("VB01", 3, 23, 0),
+                ("VB01", 0, 2_000_001, 0),
+                ("VB01", 0, 23, 1),
+            ] {
                 doc["settings"]["selection"]["quality"]["row"] = json!(index);
                 doc["settings"]["audio"]["driftUs"][2] = json!(drift);
+                doc["settings"]["picture"]["decks"][1][0][6] = json!(gap);
                 let report = Bytes::from(serde_json::to_vec(&doc["settings"])?);
                 let row = &mut saved["experiment"]["history"][0];
                 row["variant"] = json!(variant);

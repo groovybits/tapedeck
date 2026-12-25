@@ -338,8 +338,8 @@ fn valid_vmaf_graph(g: &Value, v: &Value) -> bool {
     })
 }
 
-// The archive index counts preview pairs only. Full-file scores have a
-// separate denominator and can be recorded before any preview is run.
+// The index counts preview pairs only. Full-file scores and original packet
+// measurements have independent clocks and can precede the preview.
 fn preview_pairs(settings: &Value) -> usize {
     settings["preview"]["pairs"].as_array().map_or(0, Vec::len)
 }
@@ -356,6 +356,116 @@ fn valid_readings(readings: &Value, pairs: usize) -> bool {
                         .is_some_and(|mse| (0.0..=65_025.0).contains(&mse))
             })
     })
+}
+
+fn valid_picture_row(row: &Value, elapsed_us: u64) -> bool {
+    let Some([bits, peak, luma, contrast, black, still, gap]) = row.as_array().map(Vec::as_slice)
+    else {
+        return false;
+    };
+    // No comparison spans the beginning of a deck or a capture/clock gap.
+    in_range(gap, 0, if elapsed_us == 0 { 0 } else { 2 })
+        && in_range(luma, 0, 255_000)
+        && in_range(contrast, 0, 255_000)
+        && in_range(black, 0, 100_000)
+        && if elapsed_us == 0 || gap != 0 {
+            bits.is_null() && peak.is_null() && still == 0
+        } else {
+            (bits.is_null() || in_range(bits, 0, 64))
+                && (peak.is_null() || in_range(peak, 0, 64))
+                && in_range(still, 0, elapsed_us)
+        }
+}
+
+// Unlike pair readings, each picture graph uses its own validated sample
+// clock. Unpaired pictures still have levels and a place on the timeline.
+fn valid_picture(picture: &Value, settings: &Value) -> bool {
+    let decks = &picture["decks"];
+    preview_pairs(settings) > 0
+        && picture.as_object().is_some_and(|o| o.len() == 3)
+        && in_range(&picture["side"], 0, 1)
+        && allowed(&picture["metric"], "bits peak luma contrast black still")
+        && two(decks)
+        && [0, 1].into_iter().all(|side| {
+            let times = settings["preview"]["timesUs"][side].as_array().unwrap();
+            let first = times[0].as_u64().unwrap();
+            decks[side].as_array().is_some_and(|rows| {
+                rows.len() == times.len()
+                    && rows
+                        .iter()
+                        .zip(times)
+                        .all(|(row, t)| valid_picture_row(row, t.as_u64().unwrap() - first))
+            })
+        })
+}
+
+// This measures the original transport recording, not the size or playback
+// clock of its archived MP4 copy. Sections follow the meter's packet indices.
+fn valid_packet_snapshot(s: &Value) -> bool {
+    const PCR_CYCLE_MS: f64 = (1_u64 << 33) as f64 / 90.0;
+    let Some(pcr) = s.get("pcrPid") else {
+        return false;
+    };
+    if !s.as_object().is_some_and(|o| o.len() == 12)
+        || s["scope"] != "original"
+        || !in_range(&s["program"], 1, 65_535)
+        || !in_range(&s["pid"], 16, 8190)
+        || !(pcr.is_null() || in_range(pcr, 16, 8190))
+        || !in_range(&s["programs"], 1, 65_535)
+        || !in_range(&s["sourceBytes"], 188, 256 * 1024 * 1024)
+        || !in_range(&s["leadingBytes"], 0, 187)
+        || !["bins", "video", "errors", "pcrMs"]
+            .iter()
+            .all(|key| s[key].as_array().is_some_and(|a| a.len() == 96))
+    {
+        return false;
+    }
+    let packets = (s["sourceBytes"].as_u64().unwrap() - s["leadingBytes"].as_u64().unwrap()) / 188;
+    if s["packets"].as_u64() != Some(packets) {
+        return false;
+    }
+    let mut has_video = false;
+    let mut start = 0;
+    for i in 0..96 {
+        let end = ((i as u64 + 1) * packets).div_ceil(96);
+        let n = end - start;
+        start = end;
+        let video = &s["video"][i];
+        let ms = &s["pcrMs"][i];
+        if s["bins"][i].as_u64() != Some(n)
+            || !in_range(video, 0, n)
+            || !in_range(&s["errors"][i], 0, 188 * n)
+            || (!ms.is_null()
+                && (n == 0
+                    || pcr.is_null()
+                    || (pcr == &s["pid"] && video == 0)
+                    || !ms
+                        .as_f64()
+                        .is_some_and(|v| (0.0..PCR_CYCLE_MS).contains(&v))))
+        {
+            return false;
+        }
+        has_video |= video != 0;
+    }
+    has_video
+}
+
+fn valid_packets(packets: &Value, settings: &Value, media: [&Value; 2]) -> bool {
+    settings.get("vmaf").is_none()
+        && packets.as_object().is_some_and(|sides| {
+            !sides.is_empty()
+                && sides.iter().all(|(side, snapshot)| {
+                    let track = match side.as_str() {
+                        "a" => media[0],
+                        "b" => media[1],
+                        _ => return false,
+                    };
+                    track["file"]
+                        .as_str()
+                        .is_some_and(|name| name.ends_with(".mp4"))
+                        && valid_packet_snapshot(snapshot)
+                })
+        })
 }
 
 fn valid_audio_bin(bin: &Value) -> bool {
@@ -493,7 +603,7 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
             .all(|i| in_range(&s["startMs"][i], 0, bound))
         || !(s["lengthMs"].is_null() || in_range(&s["lengthMs"], 1, bound))
         || if s["preview"].is_null() {
-            s.get("vmaf").is_none() || !s["experiment"].is_null()
+            (s.get("vmaf").is_none() && s.get("packets").is_none()) || !s["experiment"].is_null()
         } else {
             !valid_preview(&s["preview"])
         }
@@ -504,6 +614,10 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
             .is_some_and(|selection| !valid_selection(selection, s))
         || s.get("readings")
             .is_some_and(|rows| !valid_readings(rows, preview_pairs(s)))
+        || s.get("picture")
+            .is_some_and(|picture| !valid_picture(picture, s))
+        || s.get("packets")
+            .is_some_and(|packets| !valid_packets(packets, s, media))
         || s.get("audio").is_some_and(|audio| !valid_audio(audio, s))
         || s.get("ratings")
             .is_some_and(|rows| !valid_ratings(rows, preview_pairs(s)))
@@ -520,6 +634,8 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
                         | "vmaf_graph"
                         | "selection"
                         | "readings"
+                        | "picture"
+                        | "packets"
                         | "audio"
                         | "ratings"
                 )
@@ -582,7 +698,10 @@ pub(super) fn read_settings(file: File, tape: &Value, row: &Value) -> Result<Val
         tape,
         row["variant"].as_str().ok_or("Missing review variant")?,
     )?;
-    if !settings_ok(&s, media) || row["pairs"] != preview_pairs(&s) as u64 {
+    if !settings_ok(&s, media)
+        || (s.get("packets").is_some() && tape.get("queue").is_some())
+        || row["pairs"] != preview_pairs(&s) as u64
+    {
         return Err("Invalid measured comparison".into());
     }
     Ok(s)
@@ -848,24 +967,40 @@ pub fn open_review(
 // Mac transport copies and playback proxies have MP4 extensions. These
 // generated suffixes are their only remaining provenance after a reopen.
 fn transport_label(label: &str) -> bool {
+    matches_transport_label(label, None)
+}
+
+fn matches_transport_label(label: &str, expected_program: Option<u64>) -> bool {
     let Some((_, suffix)) = label.rsplit_once('(') else {
         return false;
     };
-    let suffix = suffix.to_ascii_lowercase();
+    // VMAF must also exclude renamed copies with case changes. A new packet
+    // report requires the exact spelling emitted by the Mac remuxer.
+    let normalized;
+    let (suffix, prefix, separator) = if expected_program.is_some() {
+        (suffix, "TS copy ", " · P")
+    } else {
+        normalized = suffix.to_ascii_lowercase();
+        (normalized.as_str(), "ts copy ", " · p")
+    };
     let Some(kind) = suffix.strip_suffix(").mp4") else {
         return false;
     };
     if kind == "ts preview" {
-        return true;
+        return expected_program.is_none();
     }
-    let Some(copy) = kind.strip_prefix("ts copy ") else {
+    let Some(copy) = kind.strip_prefix(prefix) else {
         return false;
     };
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     copy.strip_suffix(" · video only")
         .unwrap_or(copy)
-        .split_once(" · p")
-        .is_some_and(|(index, program)| digits(index) && digits(program))
+        .split_once(separator)
+        .is_some_and(|(index, program)| {
+            digits(index)
+                && digits(program)
+                && expected_program.is_none_or(|p| program.parse::<u64>() == Ok(p))
+        })
 }
 
 /// Save a VideoBench pair as a fresh immutable revision. A caller can retain the
@@ -878,26 +1013,41 @@ pub fn record(root: &Path, id: &str, variant: &str, pair_dir: &Path) -> Result<V
     let doc: Value = serde_json::from_slice(&raw)?;
     let settings = &doc["settings"];
     let media = pair(&tape, variant)?;
-    if doc["format"] != "groovy-tape/1" || !two(&doc["decks"]) || !settings_ok(settings, media) {
+    if doc["format"] != "groovy-tape/1"
+        || !two(&doc["decks"])
+        || !settings_ok(settings, media)
+        || (settings.get("packets").is_some() && tape.get("queue").is_some())
+    {
         return Err(
-            "Choose a measured VideoBench A/B tape with a valid preview or full-file VMAF result"
+            "Choose a measured VideoBench A/B tape with a valid preview, packet report or full-file VMAF result"
                 .into(),
         );
     }
-    if ["vmaf", "selection", "readings", "audio", "ratings"]
-        .iter()
-        .any(|key| settings.get(*key).is_some())
+    let mut prior = None;
+    if [
+        "vmaf",
+        "selection",
+        "readings",
+        "picture",
+        "packets",
+        "audio",
+        "ratings",
+    ]
+    .iter()
+    .any(|key| settings.get(*key).is_some())
     {
         let selected = doc.get("review_id");
-        if doc.as_object().map(|o| o.len()) != Some(3 + usize::from(selected.is_some()))
-            || selected.is_some_and(|key| {
-                !key.is_null()
-                    && !history(&tape)
-                        .iter()
-                        .any(|row| row["variant"] == variant && key == &review_id(&tape, row))
-            })
-        {
+        if doc.as_object().map(|o| o.len()) != Some(3 + usize::from(selected.is_some())) {
             return Err("Unexpected pair metadata or unrelated review ID".into());
+        }
+        if let Some(key) = selected.filter(|v| !v.is_null()) {
+            let row = history(&tape)
+                .iter()
+                .find(|row| row["variant"] == variant && key == &review_id(&tape, row))
+                .ok_or("Unexpected pair metadata or unrelated review ID")?;
+            if settings.get("packets").is_some() {
+                prior = Some(load_review(&at(&base, id.as_ref(), DIR)?, &tape, row)?);
+            }
         }
     }
     for (i, item) in media.iter().enumerate() {
@@ -911,6 +1061,22 @@ pub fn record(root: &Path, id: &str, variant: &str, pair_dir: &Path) -> Result<V
                 || deck["label"].as_str().is_none_or(transport_label))
         {
             return Err("VMAF requires two complete file decks".into());
+        }
+        if let Some(snapshot) = settings["packets"].get(side) {
+            // A reopened pair has canonical names. It may carry forward the
+            // same evidence from the selected review without the private title.
+            let carried = deck["label"] == item["file"]
+                && prior
+                    .as_ref()
+                    .is_some_and(|s| &s["packets"][side] == snapshot);
+            if deck.as_object().map(|o| o.len()) != Some(5)
+                || !(carried
+                    || deck["label"].as_str().is_some_and(|label| {
+                        matches_transport_label(label, snapshot["program"].as_u64())
+                    }))
+            {
+                return Err("Packet measurements must match the selected TS copy program".into());
+            }
         }
         if deck["side"] != side
             || deck["ext"] != ext
@@ -1157,6 +1323,258 @@ mod tests {
             ]
         });
         s
+    }
+
+    fn packet_snapshot() -> Value {
+        // 187 bytes of leading data, two whole packets and a trailing byte.
+        let mut s = json!({"scope":"original","program":101,"pid":256,"pcrPid":256,
+            "programs":2,"sourceBytes":564,"leadingBytes":187,"packets":2,
+            "bins":vec![0;96],"video":vec![0;96],"errors":vec![0;96],
+            "pcrMs":vec![Value::Null;96]});
+        s["bins"][0] = json!(1);
+        s["bins"][48] = json!(1);
+        s["video"][0] = json!(1);
+        s["errors"][48] = json!(188);
+        s["pcrMs"][0] = json!(0.125);
+        s
+    }
+
+    #[test]
+    fn packet_sections_follow_original_bytes_and_pcr_pid() {
+        let s = packet_snapshot();
+        assert!(valid_packet_snapshot(&s));
+        for key in s.as_object().unwrap().keys() {
+            let mut bad = s.clone();
+            bad.as_object_mut().unwrap().remove(key);
+            bad["unknown"] = Value::Null;
+            assert!(!valid_packet_snapshot(&bad), "{key}");
+        }
+        for (pointer, values) in [
+            ("/scope", json!(["copy", null])),
+            ("/program", json!([0, 65536, "101", 1.25])),
+            ("/pid", json!([15, 8191, null, 1.25])),
+            ("/pcrPid", json!([null, 15, 8191, "256"])),
+            ("/programs", json!([0, 65536])),
+            ("/sourceBytes", json!([187, 268435457, 564.5])),
+            ("/leadingBytes", json!([-1, 0, 188, 1.5])),
+            ("/packets", json!([1, 3, "2"])),
+            ("/bins/48", json!([0, 2])),
+            ("/video/0", json!([0, 2, -1, 0.5])),
+            ("/errors/48", json!([189, -1, 0.5])),
+            ("/pcrMs/0", json!([-1, "1", (1_u64 << 33) as f64 / 90.0])),
+            ("/pcrMs/1", json!([0])),
+            ("/pcrMs/48", json!([1])),
+        ] {
+            for value in values.as_array().unwrap() {
+                let mut bad = s.clone();
+                *bad.pointer_mut(pointer).unwrap() = value.clone();
+                assert!(!valid_packet_snapshot(&bad), "{pointer} {value}");
+            }
+        }
+        for key in ["bins", "video", "errors", "pcrMs"] {
+            let mut bad = s.clone();
+            bad[key].as_array_mut().unwrap().pop();
+            assert!(!valid_packet_snapshot(&bad));
+        }
+        let mut other = s;
+        other["pcrPid"] = Value::Null;
+        other["pcrMs"][0] = Value::Null;
+        assert!(valid_packet_snapshot(&other));
+        other["video"][0] = json!(0);
+        assert!(!valid_packet_snapshot(&other));
+        other["video"][0] = json!(1);
+        other["pcrPid"] = json!(8190);
+        other["pcrMs"][48] = json!(0);
+        assert!(valid_packet_snapshot(&other));
+    }
+
+    #[test]
+    fn packets_require_remuxes_and_are_independent_of_preview() {
+        let a = json!({"file":"master.mp4","sha256":"a".repeat(64)});
+        let b = json!({"file":"VB01.mp4","sha256":"b".repeat(64)});
+        let media = [&a, &b];
+        let valid = |s: &Value| settings_ok(s, media);
+        let p = packet_snapshot();
+        let mut s = settings();
+        s["experiment"] = Value::Null;
+        s["packets"] = json!({"a":p,"b":p});
+        assert!(valid(&s));
+        let mov = json!({"file":"VB01.mov"});
+        assert!(!settings_ok(&s, [&a, &mov]));
+        let mut scored = graph_settings(media);
+        scored["packets"] = s["packets"].clone();
+        assert!(!valid(&scored));
+        s["preview"]["pairs"] = json!([]);
+        assert!(valid(&s));
+        s["preview"] = Value::Null;
+        assert!(valid(&s));
+        s.as_object_mut().unwrap().remove("preview");
+        s["packets"] = json!({"a":p});
+        assert!(settings_ok(&s, [&a, &mov]));
+        for bad in [
+            json!(null),
+            json!({}),
+            json!({"a":null}),
+            json!({"a":p,"c":p}),
+        ] {
+            s["packets"] = bad;
+            assert!(!valid(&s));
+        }
+    }
+
+    #[test]
+    fn packet_only_review_preserves_the_program_without_private_labels() -> Result<()> {
+        let tmp = tempdir()?;
+        let dir = tmp.path();
+        let root = dir.join("shelf");
+        let base = sample(dir)?;
+        let id = base["id"].as_str().unwrap();
+        let source = dir.join("pair");
+        open_pair(&root, id, "VB01", &source)?;
+        let file = source.join("Tape.json");
+        let mut doc: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        doc["settings"]["packets"] = json!({"b":packet_snapshot()});
+        for label in [
+            "VB01.mp4",
+            "input (TS preview).mp4",
+            "input (TS copy 2 · P102).mp4",
+            "input (ts copy 2 · P101).mp4",
+        ] {
+            doc["decks"][1]["label"] = json!(label);
+            fs::write(&file, serde_json::to_vec(&doc)?)?;
+            assert!(record(&root, id, "VB01", &source).is_err(), "{label}");
+        }
+        doc["decks"][1]["label"] = json!("private (TS copy 2 · P101 · video only).mp4");
+        fs::write(&file, serde_json::to_vec(&doc)?)?;
+        let saved = record(&root, id, "VB01", &source)?;
+        let next = saved["id"].as_str().unwrap();
+        assert_eq!(verify(&root, next)?, saved);
+        let rows = reviews(&root, next, "VB01")?;
+        assert_eq!(rows[0]["pairs"], 0);
+        let out = dir.join("reopened");
+        open_review(&root, next, "VB01", &out, rows[0]["review_id"].as_str())?;
+        let file = out.join("Tape.json");
+        let mut opened: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        assert_eq!(opened["decks"][1]["label"], "VB01.mp4");
+        assert_eq!(opened["settings"], doc["settings"]);
+        record(&root, next, "VB01", &out)?;
+        opened["settings"]["packets"]["b"]["program"] = json!(102);
+        fs::write(&file, serde_json::to_vec(&opened)?)?;
+        assert!(record(&root, next, "VB01", &out).is_err());
+        Ok(())
+    }
+
+    fn picture() -> Value {
+        json!({"side":0,"metric":"bits","decks":[
+            [[null,null,0,0,100000,0,0],[0,64,255000,255000,0,100000,0],
+             [null,null,1000,500,1200,0,1],[64,0,1050,250,800,0,0]],
+            [[null,null,1200,250,0,0,0],[null,2,1500,700,0,0,0],
+             [null,null,2500,1250,0,0,2]]
+        ]})
+    }
+
+    #[test]
+    fn picture_uses_each_deck_clock_and_resets_at_gaps() {
+        let a = json!({"sha256":"a".repeat(64)});
+        let b = json!({"sha256":"b".repeat(64)});
+        let media = [&a, &b];
+        let valid = |s: &Value| settings_ok(s, media);
+        let mut s = settings();
+        s["experiment"] = Value::Null;
+        s["picture"] = picture();
+        for metric in ["bits", "peak", "luma", "contrast", "black", "still"] {
+            s["picture"]["metric"] = json!(metric);
+            assert!(valid(&s));
+        }
+        for (pointer, values) in [
+            (
+                "/picture",
+                json!([null, {}, {"metric":"bits","decks":[[],[]]}]),
+            ),
+            ("/picture/side", json!([null, "0", false, -1, 0.5, 2])),
+            ("/picture/metric", json!([null, 1, "Bits", "mse"])),
+            ("/picture/decks", json!([null, [], [[]], [[], [], []]])),
+            ("/picture/decks/1", json!([null, [], {}])),
+            (
+                "/picture/decks/0/1",
+                json!([null, {}, [1, 2, 3, 4, 5, 0], [1, 2, 3, 4, 5, 0, 0, 0]]),
+            ),
+            ("/picture/decks/0/1/0", json!([-1, 65, "1", true, 0.5])),
+            ("/picture/decks/0/1/1", json!([-1, 65, "1", true, 0.5])),
+            ("/picture/decks/0/1/2", json!([null, -1, 255001, 0.5])),
+            ("/picture/decks/0/1/3", json!([null, -1, 255001, 0.5])),
+            ("/picture/decks/0/1/4", json!([null, -1, 100001, 0.5])),
+            ("/picture/decks/0/1/5", json!([null, -1, 100001, 0.5])),
+            ("/picture/decks/0/0/6", json!([1, 2])),
+            ("/picture/decks/1/2/6", json!([null, -1, 3, 0.5, "1"])),
+        ] {
+            for value in values.as_array().unwrap() {
+                let mut bad = s.clone();
+                *bad.pointer_mut(pointer).unwrap() = value.clone();
+                assert!(!valid(&bad), "{pointer} {value}");
+            }
+        }
+        for (side, row) in [(0, 0), (0, 2), (1, 2)] {
+            for column in [0, 1, 5] {
+                let mut bad = s.clone();
+                bad["picture"]["decks"][side][row][column] = json!(1);
+                assert!(!valid(&bad));
+            }
+        }
+        let mut extra = s.clone();
+        extra["picture"]["label"] = json!("extra");
+        assert!(!valid(&extra));
+        let mut missing = s.clone();
+        missing["picture"]["decks"][0]
+            .as_array_mut()
+            .unwrap()
+            .remove(2);
+        assert!(!valid(&missing)); // Missing the unpaired sample.
+        s["preview"]["pairs"] = json!([]);
+        assert!(!valid(&s));
+        let mut scored = graph_settings(media);
+        scored["experiment"] = Value::Null;
+        scored["preview"] = Value::Null;
+        assert!(valid(&scored));
+        scored["picture"] = picture();
+        assert!(!valid(&scored));
+    }
+
+    #[test]
+    fn picture_and_metric_follow_the_selected_review() -> Result<()> {
+        let tmp = tempdir()?;
+        let dir = tmp.path();
+        let root = dir.join("shelf");
+        let base = sample(dir)?;
+        let id = base["id"].as_str().unwrap();
+        let source = dir.join("pair");
+        open_pair(&root, id, "VB01", &source)?;
+        let file = source.join("Tape.json");
+        let mut doc: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        let mut first = settings();
+        first["picture"] = picture();
+        doc["settings"] = first.clone();
+        fs::write(&file, serde_json::to_vec(&doc)?)?;
+        let saved = record(&root, id, "VB01", &source)?;
+        let mut second = first.clone();
+        second["picture"]["side"] = json!(1);
+        second["picture"]["metric"] = json!("black");
+        second["picture"]["decks"][1][1][4] = json!(98765);
+        doc["settings"] = second.clone();
+        fs::write(&file, serde_json::to_vec(&doc)?)?;
+        let next = record(&root, saved["id"].as_str().unwrap(), "VB01", &source)?;
+        let latest = next["id"].as_str().unwrap();
+        assert_eq!(verify(&root, latest)?, next);
+        let rows = reviews(&root, latest, "VB01")?;
+        assert_eq!(rows[0]["summary"], rows[1]["summary"]);
+        for (i, expected) in [first, second].iter().enumerate() {
+            let out = dir.join(format!("revision{i}"));
+            let key = rows[i]["review_id"].as_str().unwrap();
+            open_review(&root, latest, "VB01", &out, Some(key))?;
+            let reopened: Value = serde_json::from_slice(&fs::read(out.join("Tape.json"))?)?;
+            assert_eq!(&reopened["settings"], expected);
+        }
+        Ok(())
     }
 
     #[test]

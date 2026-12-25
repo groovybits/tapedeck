@@ -104,6 +104,16 @@ Save either field or both. Omit `selection` when neither is available. Empty obj
 
 TapeDeck verifies positions, readings, ratings and audio with the rest of the report during recording, reading and restore. A non-null `review_id` supplied with these fields must belong to this tape and track. Queue imports reject `selection`, `readings`, `ratings` and `audio` on the queue, source or any variant, including each direct `settings` object.
 
+## Picture and transport graphs
+
+In VideoBench, open a measured review, expand **Saved picture** in **Report** and choose a deck and metric. Moving to a paired sample also moves the preview cursor. An unpaired sample shows its own timestamp without creating a score.
+
+The optional `settings.picture` object records `side` (0 or 1), `metric` and two arrays under `decks`. Each source sample has a row in its own preview clock order, including samples outside the pair map. Columns hold whole-picture and peak regional hash distances, mean luma and contrast in thousandths of a code value, near-black percentage in thousandths of a percent, still duration in microseconds and a gap code. Gap codes 0, 1 and 2 mean continuous, capture gap and clock gap. The first row and gap rows have null distances and zero still duration.
+
+Mac TS remuxes can carry `settings.packets` on either or both decks. Each graph describes the chosen program, video PID, PCR PID, original recording size and packet boundaries. Its 96 sections show the video packet count, total packet count, mux errors and maximum PCR spacing in milliseconds. Null spacing means no measured interval. PCR describes the stream clock. Measuring network arrivals requires a separate capture.
+
+Record the original Mac tape folder to add packet measurements. The selected MP4 can travel with the report while the original TS stays with you. Reopening the report uses the selected revision, even for a packet-only review with zero pairs. Keep the TS to switch programs, run another scan or capture a new graph. Queue imports and full-file VMAF reviews exclude these packet graphs.
+
 ## Full-file VMAF
 
 A measured VideoBench pair can include `settings.vmaf` with schema `videobench.vmaf.v1`. Save a completed VMAF result directly, or include a preview with samples from both decks. For a VMAF-only review, `preview` can be absent or null. The history index counts preview pairs only, so its count is zero. The viewer distinguishes **Preview not run** from a completed preview with zero matches. A pair-specific experiment still requires its preview. The offline run covers the complete A and B files, including any master material outside the preview cues. For example, a two-second preview can accompany a much longer offline measurement. Its frame counts and scores say nothing about preview coverage or the timestamp of a particular picture.
