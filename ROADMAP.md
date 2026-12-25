@@ -51,6 +51,10 @@ Keep a versioned history of results per tape and variant. Record the source iden
 
 Keep track of the selected program and its clocks, audio, captions and cues as it moves from MPEG-TS to HLS and back.
 
+**Available today** · [Reopen a measured pair](docs/workflows.md#measure-and-record-a-pair) in VideoBench and [share an exported report](https://github.com/groovybits/videobench/blob/main/SHARING.md). TapeDeck's S3 and MinIO commands keep backups private.
+
+**Sharing goals for 0.8.0** · Choose a saved review and prepare a static copy or a link to recreate the comparison in VideoBench. Check the selected revision, cues and measurements before sharing. Keep ratings optional and source recordings private by default. Verify a free local handoff and a post with a restricted link from the author's own file service.
+
 ## 0.9.0 · Station rehearsal
 
 Use the same tape IDs to rehearse a station schedule. Include timed starts, pre-rolls, commercial breaks, IDs, slates, live holds, return cues, a fallback for missing media and a record of what actually played. Check a recording of the rehearsal against the schedule before enabling live output.

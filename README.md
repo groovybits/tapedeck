@@ -2,7 +2,7 @@
 
 TapeDeck keeps a master recording, its encodes and their reviews together in a private library on your Mac or Linux computer. Switch between versions as you watch, then reopen the exact pair you measured in [VideoBench](https://ensomnia.net/lab/videobench/).
 
-[Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference)
+[Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference) · [Credits & contributions](https://ensomnia.net/lab/credits/)
 
 **[Suite 0.6.0 source](https://github.com/groovybits/tapedeck/tree/e95665bc4b04d2713380335153d8f9d552b4b145)** · **0.7.0 in development**
 
@@ -57,6 +57,8 @@ Already ran a batch? [Import the queue export](docs/workflows.md#import-a-queue)
 ### Save from browser VideoBench
 
 The browser shelf stays in that profile. [Save or transfer a browser review](docs/workflows.md#save-from-browser-videobench) before clearing browser storage or closing a private session.
+
+To share a result, [export a report, collect ratings or post steps to repeat the test](https://github.com/groovybits/videobench/blob/main/SHARING.md). Pass the file directly or use a restricted link from your own storage. Keep the tape library and its backups private.
 
 ### Compare saved reviews
 
