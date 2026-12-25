@@ -1,6 +1,6 @@
 # Recover a program and two encodes
 
-Use this 0.9.0 workflow to answer two questions after a restore. Did both encodes use the reviewed program? Which outlets did the operator approve for each encode?
+Use this 1.0.0 workflow to answer two questions after a restore. Did both encodes use the reviewed program? Which outlets did the operator approve for each encode?
 
 The **source tape** holds two MP4 copies from a transport recording. Deck B is the selected program. The **queue tape** uses that exact B file as master A and keeps the two encodes as VB01 and VB02. A source link connects each reviewed encode to the original program without putting packet readings on the derivative.
 

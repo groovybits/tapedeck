@@ -6,7 +6,7 @@ TapeDeck keeps a master recording, its encodes and their reviews together in a p
 
 [Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference) · [Credits & contributions](https://ensomnia.net/lab/credits/)
 
-**Perception Studio 0.9.0** · [Release changes](CHANGELOG.md) · [Previous 0.8.0 source](https://github.com/groovybits/tapedeck/tree/suite-v0.8.0)
+**Perception Studio 1.0.0** · [Release changes](CHANGELOG.md) · [Previous 0.9.0 source](https://github.com/groovybits/tapedeck/tree/suite-v0.9.0)
 
 Compare two saved reviews, return to a [picture, transport or VMAF graph](docs/reviews.md#picture-and-transport-graphs), or repeat a recipe. [Recover a program and two encodes](docs/recover-program.md) to check which recording each one used and what the operator approved for each outlet.
 

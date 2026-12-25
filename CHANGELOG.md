@@ -1,5 +1,9 @@
 # TapeDeck changes
 
+## 1.0.0 · Restore a reviewed comparison across versions
+
+Check the media, settings, ratings and measurements after restoring a saved revision. Use a separate backup for each revision you need to keep. Share a review through a new object path so an earlier link cannot open a replacement.
+
 ## 0.9.0 · Keep the reviewed version with the export
 
 Reopen a measured pair from the VideoBench recording workflow. Compare the selected variant with its recipe, measurements and ratings. A private backup and a report shared with another person are separate actions.
