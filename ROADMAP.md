@@ -57,4 +57,6 @@ Use the same tape IDs to rehearse a station schedule. Include timed starts, pre-
 
 ## 1.0.0 · Install and recover
 
+Follow the illustrated README from a clean checkout. Create and reopen a test tape, compare the result with the example, and verify the wiki, bug form and developer instructions against the released build.
+
 Verify a clean installation, an upgrade and a rollback with a populated library. Compare the media, settings and reviews after restoring from an independent backup. Follow the [Perception Studio release plan](https://ensomnia.net/lab/roadmap/#road-to-1-0).

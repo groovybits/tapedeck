@@ -1,0 +1,28 @@
+name: Report a TapeDeck bug
+description: Tell us what happened so we can reproduce it.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping us improve TapeDeck. This report is public. Use generated examples and remove private footage, credentials, hostnames, personal paths and stream URLs. Contact the maintainer privately for security concerns.
+  - type: input
+    id: environment
+    attributes:
+      label: TapeDeck version, OS and CLI or viewer
+      description: If you are unsure, tell us how you started the tool.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: "Which local operation failed? For remote storage, name the provider type only. Reproduce in a disposable library if possible. Replace paths, tape IDs and bucket names with placeholders."
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened, and what did you expect instead?
+      description: Include a short, sanitized message or the first unexpected measurement if relevant.
+    validations:
+      required: true

@@ -1,4 +1,16 @@
-# Test TapeDeck
+# Contributing to TapeDeck
+
+Help a new user find the right encode or recover a review. [Ask in the suite forum](https://github.com/groovybits/videobench/discussions) or [report a bug](https://github.com/groovybits/tapedeck/issues/new/choose). For your first change, try making a message clearer or adding a test for a missing or incomplete recording.
+
+## Find the code
+
+* [main.rs](src/main.rs) handles CLI commands. [archive.rs](src/archive.rs) and [review.rs](src/review.rs) cover tape contents and saved measurements.
+* [server.rs](src/server.rs) runs the viewer. [catalog.rs](src/catalog.rs) shares title search with WebAssembly.
+* [queue.rs](src/queue.rs) connects worker output to a tape. [remote.rs](src/remote.rs) handles remote storage.
+
+Create a branch on your fork and use a fresh disposable folder with [generated clips](docs/workflows.md#make-sample-clips). Keep real archives and credentials out of the repository and public reports. Describe your change and the checks you ran when opening a pull request.
+
+## Test TapeDeck
 
 Use stable Rust, Node.js and a macOS or Linux system. The native build embeds the viewer and the checked-in WebAssembly search module.
 
