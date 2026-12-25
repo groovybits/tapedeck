@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 
 const OUTLETS: [&str; 4] = ["broadcast", "live", "catch-up", "vod"];
 const FILE: &str = "rights.json";
+const LINK: &str = "source-link.json";
+
+#[path = "source_link.rs"]
+mod source_link;
+pub use source_link::{source_check, source_link};
 
 // Decode the operator's file directly into a struct. Reject duplicate fields
 // (especially status or grants) instead of taking the last JSON value.
@@ -76,6 +81,10 @@ struct Decision {
     record: Value,
     bytes: Vec<u8>,
     key: String,
+    // Derived only from the verified tape. Keep the existing decision format.
+    is_queue: bool,
+    master_bytes: u64,
+    media_bytes: u64,
 }
 
 impl Decision {
@@ -109,17 +118,29 @@ impl Decision {
         });
         let bytes = serde_json::to_vec(&record)?;
         let key = format!("{:x}", Sha256::digest(&bytes));
-        Ok(Self { record, bytes, key })
+        Ok(Self {
+            record,
+            bytes,
+            key,
+            is_queue: tape.get("queue").is_some(),
+            master_bytes: master["bytes"].as_u64().unwrap(),
+            media_bytes: media["bytes"].as_u64().unwrap(),
+        })
     }
 
     // Recreate the canonical record from verified media and the named review.
     // Neither a matching file digest nor a stored eligibility flag suffices.
-    fn read(base: &File, id: &str, variant: &str, key: &str, folder: &File) -> Result<Self> {
+    fn read(base: &File, key: &str, folder: &File, expected: Option<(&str, &str)>) -> Result<Self> {
         let raw = bounded(folder, FILE.as_ref())?;
         if format!("{:x}", Sha256::digest(&raw)) != key {
             return Err("Rights record differs from its supplied ID".into());
         }
         let doc: Value = serde_json::from_slice(&raw)?;
+        let id = doc["tape_id"].as_str().ok_or("Missing tape ID")?;
+        let variant = doc["variant"].as_str().ok_or("Missing rendition")?;
+        if expected.is_some_and(|pair| pair != (id, variant)) {
+            return Err("Rights do not match this revision and rendition".into());
+        }
         let review = doc["review_id"].as_str().ok_or("Missing review ID")?;
         let rules = serde_json::from_value(doc["rules"].clone())?;
         let result = Self::verify(base, id, variant, review, rules)?;
@@ -130,28 +151,19 @@ impl Decision {
     }
 
     fn open(root: &Path, id: &str, variant: &str, key: &str) -> Result<Self> {
+        Self::pinned(root, key, Some((id, variant)))
+    }
+
+    // A separately trusted rights ID already pins the exact review, tape and
+    // variant. Explicit selectors on rights commands must also agree with it.
+    fn pinned(root: &Path, key: &str, expected: Option<(&str, &str)>) -> Result<Self> {
         if !valid_id(key) {
             return Err("Choose a full rights ID".into());
         }
         let base = directory(root, false)?;
         let shelf = at(&base, "rights".as_ref(), DIR)?;
         let folder = at(&shelf, key.as_ref(), DIR)?;
-        Self::read(&base, id, variant, key, &folder)
-    }
-
-    fn write(&self, parent: &File, name: &OsStr) -> Result<()> {
-        // Never add a nested export to an existing immutable tape or decision.
-        for marker in [MANIFEST, FILE] {
-            if !matches!(at(parent, marker.as_ref(), libc::O_RDONLY), Err(e) if e.kind() == io::ErrorKind::NotFound)
-            {
-                return Err("Choose a folder outside the archived tape or rights record".into());
-            }
-        }
-        let mut stage = Stage::new(parent)?;
-        let mut file = stage.file(FILE)?;
-        file.write_all(&self.bytes)?;
-        file.sync_all()?;
-        stage.publish_as(name)
+        Self::read(&base, key, &folder, expected)
     }
 
     fn store(&self, base: &File) -> Result<()> {
@@ -161,12 +173,27 @@ impl Decision {
             }
         }
         let shelf = at(base, "rights".as_ref(), DIR)?;
-        self.write(&shelf, self.key.as_ref())
+        write_record(&shelf, self.key.as_ref(), FILE, &self.bytes)
     }
 
     fn receipt(&self) -> Value {
         json!({"rights_id":self.key,"record":self.record})
     }
+}
+
+fn write_record(parent: &File, name: &OsStr, filename: &str, bytes: &[u8]) -> Result<()> {
+    // Never add a nested export to an existing immutable tape or decision.
+    for marker in [MANIFEST, FILE, LINK] {
+        if !matches!(at(parent, marker.as_ref(), libc::O_RDONLY), Err(e) if e.kind() == io::ErrorKind::NotFound)
+        {
+            return Err("Choose a folder outside any archived tape or record".into());
+        }
+    }
+    let mut stage = Stage::new(parent)?;
+    let mut file = stage.file(filename)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    stage.publish_as(name)
 }
 
 fn bounded(dir: &File, name: &OsStr) -> Result<Vec<u8>> {
@@ -212,9 +239,11 @@ pub fn check(root: &Path, id: &str, variant: &str, key: &str, outlet: &str) -> R
 pub fn export(root: &Path, id: &str, variant: &str, key: &str, output: &Path) -> Result<Value> {
     let decision = Decision::open(root, id, variant, key)?;
     let parent = directory(output.parent().ok_or("Missing output parent")?, false)?;
-    decision.write(
+    write_record(
         &parent,
         output.file_name().ok_or("Choose a new rights folder")?,
+        FILE,
+        &decision.bytes,
     )?;
     Ok(decision.receipt())
 }
@@ -222,7 +251,7 @@ pub fn export(root: &Path, id: &str, variant: &str, key: &str, output: &Path) ->
 /// Restore only after the exact tape has been restored, using an independent pin.
 pub fn import(root: &Path, id: &str, variant: &str, key: &str, input: &Path) -> Result<Value> {
     let base = directory(root, false)?;
-    let decision = Decision::read(&base, id, variant, key, &directory(input, false)?)?;
+    let decision = Decision::read(&base, key, &directory(input, false)?, Some((id, variant)))?;
     decision.store(&base)?;
     Ok(decision.receipt())
 }

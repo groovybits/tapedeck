@@ -18,6 +18,8 @@ tapedeck rights-show LIBRARY ID VARIANT RIGHTS_ID
 tapedeck rights-check LIBRARY ID VARIANT RIGHTS_ID OUTLET
 tapedeck rights-export LIBRARY ID VARIANT RIGHTS_ID NEW_FOLDER
 tapedeck rights-import LIBRARY ID VARIANT RIGHTS_ID FOLDER
+tapedeck source-link QUEUE_LIBRARY QUEUE_RIGHTS_ID SOURCE_LIBRARY SOURCE_RIGHTS_ID NEW_FOLDER
+tapedeck source-check QUEUE_LIBRARY SOURCE_LIBRARY LINK_ID FOLDER
 tapedeck list LIBRARY [QUERY]
 tapedeck verify LIBRARY ID
 tapedeck save LIBRARY ID PREFIX
@@ -136,6 +138,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             &utf8(key)?,
             Path::new(input),
         )?,
+        (Some("source-link"), [queued, source, transport, output]) => rights::source_link(
+            root,
+            &utf8(queued)?,
+            Path::new(source),
+            &utf8(transport)?,
+            Path::new(output),
+        )?,
+        (Some("source-check"), [source, key, input]) => {
+            rights::source_check(root, Path::new(source), &utf8(key)?, Path::new(input))?
+        }
         (Some("list"), args) if args.len() <= 1 => {
             let mut rows = archive::catalog(root)?;
             if let Some(value) = args.first() {

@@ -296,3 +296,167 @@ fn rights_refuse_links_traversal_and_oversized_inputs() -> Result<()> {
     assert!(rights::show(&root, &id, "VB01", key).is_err());
     Ok(())
 }
+
+fn queue_review(dir: &Path) -> Result<(String, String)> {
+    let root = dir.join("library");
+    let save = |name: &str, bytes: &[u8]| -> Result<String> {
+        fs::write(dir.join(name), bytes)?;
+        Ok(format!("{:x}", Sha256::digest(bytes)))
+    };
+    let sweep =
+        json!({"schema":"videobench.sweep.v1","seconds":1,"variants":[{"preset":"fast","crf":18}]});
+    let queue = json!({"schema":"videobench.queue-tape.v1",
+        "sweep_sha256":save("sweep.json",&serde_json::to_vec(&sweep)?)?,
+        "source":{"bytes":5,"sha256":save("A.mp4", b"cut-a")?},
+        "variants":[{"id":"VB01","bytes":6,"sha256":save("B.mp4",b"encode")?}]});
+    let pin = save("Queue.json", &serde_json::to_vec(&queue)?)?;
+    let base = archive::import_queue(&root, "A different display title", dir, &pin)?;
+    let parent = base["id"].as_str().unwrap();
+    let pair = dir.join("queued");
+    archive::open_pair(&root, parent, "VB01", &pair)?;
+    let file = pair.join("Tape.json");
+    let mut doc: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    doc["settings"]["preview"] = json!({"timesUs":[[1],[2]],"pairs":[[0,0]],
+        "skipped":[false,false],"partial":[false,false],"truncated":[false,false],"seek":false});
+    fs::write(&file, serde_json::to_vec(&doc)?)?;
+    let tape = archive::record(&root, parent, "VB01", &pair)?;
+    let id = tape["id"].as_str().unwrap();
+    let rows = archive::reviews(&root, id, "VB01")?;
+    Ok((
+        id.to_owned(),
+        rows[0]["review_id"].as_str().unwrap().to_owned(),
+    ))
+}
+
+fn decision(dir: &Path, tape: &(String, String), request: Value) -> Result<String> {
+    let file = dir.join("rules.json");
+    fs::write(&file, serde_json::to_vec(&request)?)?;
+    let receipt = rights::record(&dir.join("library"), &tape.0, "VB01", &tape.1, &file)?;
+    Ok(receipt["rights_id"].as_str().unwrap().to_owned())
+}
+
+#[test]
+fn source_link_reopens_separate_libraries_without_inheriting_grants() -> Result<()> {
+    let tmp = tempdir()?;
+    let dir = tmp.path();
+    let root = dir.join("library");
+    let source = cut(dir, "cut-a")?;
+    let queue = queue_review(dir)?;
+    let s = decision(dir, &source, rules())?;
+    let mut request = rules();
+    request["grants"] = json!(["live"]);
+    let q = decision(dir, &queue, request)?;
+    let saved = cli(
+        dir,
+        &["source-link", "library", &q, "library", &s, "link"],
+        true,
+    );
+    let key = saved["link_id"].as_str().unwrap();
+    let record = &saved["record"];
+    assert_eq!(record["source"]["review_id"], source.1);
+    assert_eq!(record["rendition"]["review_id"], queue.1);
+    assert_eq!(record["source"]["audio_pids"], json!([257]));
+    assert_eq!(record["source"]["program"], 101);
+    assert_eq!(record["source"]["video_pid"], 256);
+    assert_eq!(record["bytes"], 5);
+    assert_eq!(
+        record["source"]["media_sha256"],
+        record["rendition"]["master_sha256"]
+    );
+    assert!(record["rendition"].get("program").is_none());
+    assert!(!record.to_string().contains("grants"));
+    let link = dir.join("link");
+    assert!(rights::source_link(&root, &q, &root, &s, &link).is_err());
+    let a = dir.join("queue-copy");
+    let b = dir.join("source-copy");
+    for (lib, tape, pin) in [(&a, &queue, &q), (&b, &source, &s)] {
+        let export = dir.join(pin);
+        rights::export(&root, &tape.0, "VB01", pin, &export)?;
+        archive::setup(lib)?;
+        fs::rename(root.join(&tape.0), lib.join(&tape.0))?;
+        assert!(rights::source_check(&a, &b, key, &link).is_err());
+        rights::import(lib, &tape.0, "VB01", pin, &export)?;
+    }
+    assert_eq!(
+        cli(
+            dir,
+            &["source-check", "queue-copy", "source-copy", key, "link"],
+            true
+        ),
+        saved
+    );
+    assert!(rights::check(&a, &queue.0, "VB01", &q, "broadcast").is_err());
+    assert!(rights::check(&b, &source.0, "VB01", &s, "live").is_err());
+    rights::check(&a, &queue.0, "VB01", &q, "live")?;
+    rights::check(&b, &source.0, "VB01", &s, "broadcast")?;
+    assert!(rights::source_check(&b, &a, key, &link).is_err());
+    assert!(rights::source_check(&a, &b, &s, &link).is_err());
+    let file = link.join("source-link.json");
+    let raw = fs::read(&file)?;
+    assert_eq!(format!("{:x}", Sha256::digest(&raw)), key);
+    for field in [
+        "/source/program",
+        "/rendition/review_id",
+        "/source/rights_id",
+        "/bytes",
+    ] {
+        let mut bad = record.clone();
+        *bad.pointer_mut(field).unwrap() = json!(1234);
+        let bytes = serde_json::to_vec(&bad)?;
+        let changed = format!("{:x}", Sha256::digest(&bytes));
+        fs::write(&file, bytes)?;
+        assert!(rights::source_check(&a, &b, key, &link).is_err());
+        assert!(rights::source_check(&a, &b, &changed, &link).is_err());
+    }
+    fs::write(&file, &raw)?;
+    fs::write(b.join(&source.0).join("VB01.mp4"), b"cut-b")?;
+    assert!(rights::source_check(&a, &b, key, &link).is_err());
+    Ok(())
+}
+
+#[test]
+fn source_link_refuses_other_media_catalog_and_reversed_roles() -> Result<()> {
+    let tmp = tempdir()?;
+    let dir = tmp.path();
+    let root = dir.join("library");
+    let source = cut(dir, "cut-a")?;
+    let q = queue_review(dir)?;
+    let s = decision(dir, &source, rules())?;
+    let other = decision(dir, &cut(dir, "cut-b")?, rules())?;
+    let queued = decision(dir, &q, rules())?;
+    let output = dir.join("never-created");
+    for (rendition, program) in [
+        (&queued, &other),
+        (&s, &queued),
+        (&s, &s),
+        (&queued, &queued),
+    ] {
+        assert!(rights::source_link(&root, rendition, &root, program, &output).is_err());
+    }
+    for field in ["title_id", "episode_id"] {
+        let mut request = rules();
+        request[field] = json!("other");
+        let wrong = decision(dir, &q, request)?;
+        assert!(rights::source_link(&root, &wrong, &root, &s, &output).is_err());
+    }
+    // Even on the right tape with the right bytes, the operator's selected
+    // review must establish B's program. Never borrow an earlier snapshot.
+    let pair = dir.join("cut-a");
+    let mut doc: Value = serde_json::from_slice(&fs::read(pair.join("Tape.json"))?)?;
+    let preview: Value = serde_json::from_slice(&fs::read(dir.join("queued/Tape.json"))?)?;
+    doc["settings"] = preview["settings"].clone();
+    fs::write(pair.join("Tape.json"), serde_json::to_vec(&doc)?)?;
+    let revised = archive::record(&root, &source.0, "VB01", &pair)?;
+    let id = revised["id"].as_str().unwrap();
+    let rows = archive::reviews(&root, id, "VB01")?;
+    let review = rows[2]["review_id"].as_str().unwrap();
+    let ordinary = decision(dir, &(id.to_owned(), review.to_owned()), rules())?;
+    assert!(rights::source_link(&root, &queued, &root, &ordinary, &output).is_err());
+    assert!(!output.exists());
+    let mut request = rules();
+    request["status"] = json!("draft");
+    let draft = decision(dir, &q, request)?;
+    rights::source_link(&root, &draft, &root, &s, &dir.join("draft"))?;
+    assert!(rights::check(&root, &q.0, "VB01", &draft, "broadcast").is_err());
+    Ok(())
+}

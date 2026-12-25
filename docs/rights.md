@@ -71,3 +71,20 @@ Tape backups carry the recordings and reviews. Keep a separate copy of the decis
 The local copy lives at `LIBRARY/rights/RIGHTS_ID/rights.json`, outside every tape. Operations verify the complete tape, including all media and review bytes. TapeDeck rebuilds the decision against the exact selected review and compares the result with the pinned record. It reports the title, tape ID, rendition ID (tape ID plus variant), media and review digests, rules and all four results.
 
 Existing records are never overwritten. A new review creates a new tape revision and needs its own decision. Changing rules for the same cut also creates a new rights ID. There is no automatic choice of the latest decision, revocation, expiry or legal clearance check. Keep control of which ID is currently authorized. Earlier IDs remain verifiable historical records.
+
+## Verify the source of a queue rendition
+
+Use this check when a reviewed copy of one transport program on deck B became the queue master. Keep the two rights IDs from the decisions for those exact reviews. The title and episode IDs must match. Display titles may differ. TapeDeck checks the verified lengths and SHA-256 digests of source B and the queue master and keeps the program and PIDs on the source side only.
+
+```sh
+"$td" source-link ./library "$QUEUE_RIGHTS" ./library "$SOURCE_RIGHTS" ./program-link
+LINK='paste-the-printed-link_id'
+```
+
+Retain the private `program-link/source-link.json` file separately from the trusted link ID. After restoring each tape and importing its own rights record, run the following command. Use the same library twice if both tapes are together.
+
+```sh
+"$td" source-check ./restored-queue ./restored-source "$LINK" ./program-link
+```
+
+A successful check reproduces the same record from both verified reviews. It confirms the saved media match. Drafts can be linked. The check grants no permission, copies no packet measurements to the encode and makes no claim about the original multiplex beyond the saved review. Run `rights-check` for each rendition and outlet independently.

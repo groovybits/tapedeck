@@ -151,6 +151,8 @@ Append the arguments below to `"$td"` or an installed `tapedeck`. Use `"$td" --h
 | `rights-check LIBRARY ID VARIANT RIGHTS_ID OUTLET` | Exit successfully only for an approved grant to broadcast, live, catch-up or vod. |
 | `rights-export LIBRARY ID VARIANT RIGHTS_ID NEW_FOLDER` | Export just the verified decision into a new private folder. |
 | `rights-import LIBRARY ID VARIANT RIGHTS_ID FOLDER` | Recheck the restored tape and the independently pinned decision before importing. |
+| `source-link QUEUE_LIBRARY QUEUE_RIGHTS_ID SOURCE_LIBRARY SOURCE_RIGHTS_ID NEW_FOLDER` | [Verify and link the queue master to a reviewed transport copy](rights.md#verify-the-source-of-a-queue-rendition). Keep the link ID independently. |
+| `source-check QUEUE_LIBRARY SOURCE_LIBRARY LINK_ID FOLDER` | Rebuild the pinned link from the two libraries without granting any outlet rights. |
 | `list LIBRARY [QUERY]` | Show titles, IDs, sizes and digests. Search ignores case. |
 | `serve LIBRARY [PORT]` | Serve the read-only library on loopback. Port 0 chooses a free port. |
 | `verify LIBRARY ID` | Read every declared file and compare its size and SHA-256. |
