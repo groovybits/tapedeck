@@ -1,6 +1,6 @@
 # Check a cut for an outlet
 
-The 0.8.0 release keeps a private decision for **one reviewed rendition**. It works offline. The decision records what an operator approved for broadcast, live streaming, catch-up and on-demand viewing. It never publishes, schedules, grants viewer access or enforces DRM.
+The 0.9.0 release keeps a private decision for **one reviewed rendition**. It works offline. The decision records what an operator approved for broadcast, live streaming, catch-up and on-demand viewing. It never publishes, schedules, grants viewer access or enforces DRM.
 
 A successful `rights-check` requires the exact tape ID, variant, saved decision ID and outlet. **Treat any error or nonzero exit as ineligible.** A draft, an omitted outlet, a different cut or missing evidence cannot pass. A successful `rights-show` only means the decision could be verified.
 

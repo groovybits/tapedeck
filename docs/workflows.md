@@ -2,7 +2,7 @@
 
 [Start a library](../README.md#start-a-library) · [Import a queue](#import-a-queue) · [Record a pair](#measure-and-record-a-pair) · [Compare reviews](#compare-saved-reviews) · [Repeat an encode](#rerun-a-recipe) · [Commands](#command-reference)
 
-These examples use the coordinated 0.8.0 release on macOS or Linux. Use matching VideoBench and TapeDeck builds for saved graphs, review selection and recipe export. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
+These examples use the coordinated 0.9.0 release on macOS or Linux. Use matching VideoBench and TapeDeck builds for saved graphs, review selection and recipe export. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
 
 Start from the TapeDeck checkout. If you opened a new shell, run `cargo build --locked` and set `td="$PWD/target/debug/tapedeck"`. Rust handles the catalog, streaming, file checks and storage transfers. The viewer uses Rust compiled to WebAssembly for title search and the browser’s decoder for playback. Keep your own recordings, libraries, exports and credentials outside Git.
 

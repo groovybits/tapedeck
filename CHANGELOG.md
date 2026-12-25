@@ -1,5 +1,9 @@
 # TapeDeck changes
 
+## 0.9.0 · Keep the reviewed version with the export
+
+Reopen a measured pair from the VideoBench recording workflow. Compare the selected variant with its recipe, measurements and ratings. A private backup and a report shared with another person are separate actions.
+
 ## 0.8.0 · Reopen a saved experiment
 
 Restore the master and its encodes in a separate library. Use the saved review to revisit a picture or gap and check the available measurements. Keep credentials and access decisions outside the media export.
