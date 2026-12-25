@@ -59,12 +59,16 @@ Keep track of the selected program and its clocks, audio, captions and cues as i
 
 **Sharing goals for 0.8.0** · Choose a saved review and prepare a static copy or a link to recreate the comparison in VideoBench. Check the selected revision, cues and measurements before sharing. Keep ratings optional and source recordings private by default. Verify a free local handoff and a post with a restricted link from the author's own file service.
 
-## 0.9.0 · Station rehearsal
+## 0.9.0 · Recording and playback
 
-Use the same tape IDs to rehearse a station schedule. Include timed starts, pre-rolls, commercial breaks, IDs, slates, live holds, return cues, a fallback for missing media and a record of what actually played. Check a recording of the rehearsal against the schedule before enabling live output.
+Check the selected program, track timing and actual encoded file when reopening the master and its copies. Preserve the previous review on cancellation. Test two different variants and confirm their reports and ratings remain separate.
 
 ## 1.0.0 · Install and recover
 
 Follow the illustrated README from a clean checkout. Create and reopen a test tape, compare the result with the example, and verify the wiki, bug form and developer instructions against the released build.
 
 Verify a clean installation, an upgrade and a rollback with a populated library. Compare the media, settings and reviews after restoring from an independent backup. Follow the [Perception Studio release plan](https://ensomnia.net/lab/roadmap/#road-to-1-0).
+
+## After 1.0.0 · Station rehearsal
+
+Use the same tape IDs to rehearse a station schedule. Include timed starts, pre-rolls, commercial breaks, IDs, slates, live holds, return cues, a fallback for missing media and a record of what actually played. Check a recording of the rehearsal against the schedule before enabling live output.

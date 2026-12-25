@@ -4,6 +4,14 @@
 
 Each entry below points to an existing source tag. A suite release can reuse the same component. Older entries also cover source tags without standalone packages.
 
+## suite-v0.9.0
+
+**Keep the reviewed version with the export**
+
+Reopen a measured pair from the VideoBench recording workflow. Compare the selected variant with its recipe, measurements and ratings. A private backup and a report shared with another person are separate actions.
+
+[Suite release](https://github.com/groovybits/videobench/releases/tag/suite-v0.9.0) · [Source versions](https://github.com/groovybits/videobench/blob/suite-v0.9.0/suite.json) · [Tagged source](https://github.com/groovybits/tapedeck/tree/suite-v0.9.0)
+
 ## suite-v0.8.0
 
 **Reopen a saved experiment**
