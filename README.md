@@ -1,5 +1,7 @@
 # TapeDeck · Perception Studio
 
+[Perceptual Studio manuals](https://ensomnia.net/lab/manuals/) · [Architecture, runbooks and documentation source](https://github.com/groovybits/videobench/tree/main/docs/studio)
+
 TapeDeck keeps a master recording, its encodes and their reviews together in a private library on your Mac or Linux computer. Switch between versions as you watch, then reopen the exact pair you measured in [VideoBench](https://ensomnia.net/lab/videobench/).
 
 [Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference) · [Credits & contributions](https://ensomnia.net/lab/credits/)
