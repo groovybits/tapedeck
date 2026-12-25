@@ -2,6 +2,8 @@
 
 ## In development · Compare and repeat saved work
 
+* Reopen a selected preview pair and full-file VMAF metric and row by review. Keep each revision’s preview readings and personal ratings separate.
+
 * Keep full-file VMAF results with the exact pair of recordings, even if you skipped the preview. Compare scored counts and mean scores separately from preview coverage.
 * Pick two reviews of the same encode in the local viewer. Compare sample coverage, time windows and capture warnings side by side.
 * List saved measurements with `tapedeck reviews` and open a specific one with `--review` from a later tape revision.

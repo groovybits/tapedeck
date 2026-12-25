@@ -69,17 +69,17 @@ pub fn import_queue(root: &Path, title: &str, export: &Path, pin: &str) -> Resul
     let items = queue["variants"]
         .as_array()
         .ok_or("Missing queue variants")?;
-    // A queue describes encodes. Only a measured A/B pair can carry VMAF.
+    // A queue describes encodes. Only measured pairs carry review data.
     if [&queue, &queue["source"]]
         .into_iter()
         .chain(items)
         .any(|entry| {
-            ["vmaf", "vmaf_graph"]
+            ["vmaf", "vmaf_graph", "selection", "readings", "ratings"]
                 .iter()
                 .any(|key| entry.get(*key).is_some() || entry["settings"].get(*key).is_some())
         })
     {
-        return Err("Queue metadata cannot include VMAF evidence".into());
+        return Err("Queue metadata cannot include VMAF evidence or review data".into());
     }
     let sweep_pin = queue["sweep_sha256"]
         .as_str()
@@ -275,6 +275,20 @@ mod tests {
         let mut misplaced = queue.clone();
         misplaced["source"]["vmaf_graph"] = Value::Null;
         rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
+        for (key, value) in [
+            ("selection", json!({"previewPair":0})),
+            ("readings", json!([[2, 1.5]])),
+            ("ratings", json!([{"type":"audio","score":3,"pair":null}])),
+        ] {
+            for pointer in ["", "/source", "/variants/0", "/variants/1"] {
+                let mut misplaced = queue.clone();
+                misplaced.pointer_mut(pointer).unwrap()[key] = Value::Null;
+                rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
+                let mut misplaced = queue.clone();
+                misplaced.pointer_mut(pointer).unwrap()["settings"][key] = value.clone();
+                rejected(&metadata(&export.join("Queue.json"), &misplaced)?)?;
+            }
+        }
         assert_eq!(metadata(&export.join("Queue.json"), &queue)?, pin);
         fs::write(export.join("VB02.mp4"), b"damage")?; // same byte count
         rejected(&pin)?;

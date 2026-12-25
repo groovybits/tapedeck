@@ -344,6 +344,65 @@ fn preview_pairs(settings: &Value) -> usize {
     settings["preview"]["pairs"].as_array().map_or(0, Vec::len)
 }
 
+fn valid_readings(readings: &Value, pairs: usize) -> bool {
+    readings.as_array().is_some_and(|rows| {
+        !rows.is_empty()
+            && rows.len() == pairs
+            && rows.iter().all(|row| {
+                two(row)
+                    && in_range(&row[0], 0, 64)
+                    && row[1]
+                        .as_f64()
+                        .is_some_and(|mse| (0.0..=65_025.0).contains(&mse))
+            })
+    })
+}
+
+// Ratings use the one-based pair number shown to the reviewer. An explicit
+// null is a rating for the whole comparison, still requiring a paired preview.
+fn valid_ratings(ratings: &Value, pairs: usize) -> bool {
+    pairs > 0
+        && ratings.as_array().is_some_and(|rows| {
+            (1..=128).contains(&rows.len())
+                && rows.iter().all(|row| {
+                    row.as_object().is_some_and(|o| o.len() == 3)
+                        && allowed(&row["type"], "overall detail motion banding audio sync")
+                        && in_range(&row["score"], 1, 5)
+                        && row
+                            .get("pair")
+                            .is_some_and(|pair| pair.is_null() || in_range(pair, 1, pairs as u64))
+                })
+        })
+}
+
+// Each cursor indexes its own saved report. Sparse source frame numbers
+// and the two-rate experiment's pairIndex are independent of these positions.
+fn valid_selection(selection: &Value, settings: &Value) -> bool {
+    let Some(fields) = selection.as_object() else {
+        return false;
+    };
+    let graph = &settings["vmaf_graph"];
+    !fields.is_empty()
+        && fields.iter().all(|(key, value)| match key.as_str() {
+            "previewPair" => value
+                .as_u64()
+                .is_some_and(|index| index < preview_pairs(settings) as u64),
+            "quality" => {
+                value.as_object().is_some_and(|q| q.len() == 2)
+                    && value["row"].as_u64().is_some_and(|index| {
+                        graph["rows"]
+                            .as_array()
+                            .is_some_and(|rows| index < rows.len() as u64)
+                    })
+                    && value["metric"].is_string()
+                    && graph["columns"]
+                        .as_array()
+                        .is_some_and(|columns| columns.contains(&value["metric"]))
+            }
+            _ => false,
+        })
+}
+
 fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
     let bound = JS_INT / 1000;
     if s["sides"] != json!(["a", "b"])
@@ -360,6 +419,12 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
         || s.get("vmaf").is_some_and(|v| !valid_vmaf(v, media))
         || s.get("vmaf_graph")
             .is_some_and(|g| !valid_vmaf_graph(g, &s["vmaf"]))
+        || s.get("selection")
+            .is_some_and(|selection| !valid_selection(selection, s))
+        || s.get("readings")
+            .is_some_and(|rows| !valid_readings(rows, preview_pairs(s)))
+        || s.get("ratings")
+            .is_some_and(|rows| !valid_ratings(rows, preview_pairs(s)))
         || !s.as_object().is_some_and(|o| {
             o.keys().all(|k| {
                 matches!(
@@ -371,6 +436,9 @@ fn settings_ok(s: &Value, media: [&Value; 2]) -> bool {
                         | "experiment"
                         | "vmaf"
                         | "vmaf_graph"
+                        | "selection"
+                        | "readings"
+                        | "ratings"
                 )
             })
         })
@@ -733,7 +801,10 @@ pub fn record(root: &Path, id: &str, variant: &str, pair_dir: &Path) -> Result<V
                 .into(),
         );
     }
-    if settings.get("vmaf").is_some() {
+    if ["vmaf", "selection", "readings", "ratings"]
+        .iter()
+        .any(|key| settings.get(*key).is_some())
+    {
         let selected = doc.get("review_id");
         if doc.as_object().map(|o| o.len()) != Some(3 + usize::from(selected.is_some()))
             || selected.is_some_and(|key| {
@@ -982,6 +1053,149 @@ mod tests {
         }
     }
 
+    fn graph_settings(media: [&Value; 2]) -> Value {
+        let mut s = settings();
+        s["vmaf"] = json!({
+            "schema":"videobench.vmaf.v1","scope":"full-files",
+            "engine":"videobench-web-vmaf/2","version":"3.2.1","player":"0.7.0",
+            "source_sha256":[media[0]["sha256"],media[1]["sha256"]],
+            "models":{"neg":"vmaf_v0.6.1neg","v1":"vmaf_v1.0.16_3d0h","legacy":"vmaf_v0.6.1"},
+            "mean_milli":{"neg":1,"v1":93000,"legacy":100000},"counts":[4,5],"scored":2,
+            "target":[640,360],"signal":"bt709","assumed709":[false,false],
+            "kernel":"bicubic","format":"yuv420p"
+        });
+        let mut columns = GRAPH_COLUMNS.to_vec();
+        columns.extend(["integer_aim", "integer_motion3"]);
+        s["vmaf_graph"] = json!({
+            "schema":"videobench.vmaf-graph.v1","columns":columns,
+            "rows":[
+                [0,1,0,0,92,100,40.12345678901234,44,45,1,0,1,2,-10000,3],
+                [3,4,64,0.001,94,100,39,42,41,0.9,1,2,3,1,10000]
+            ]
+        });
+        s
+    }
+
+    #[test]
+    fn readings_and_ratings_require_a_paired_preview() {
+        let a = json!({"sha256":"a".repeat(64)});
+        let b = json!({"sha256":"b".repeat(64)});
+        let media = [&a, &b];
+        let valid = |s: &Value| settings_ok(s, media);
+        let readings = json!([[0, 0], [64, 65025], [5, 3.25]]);
+        let ratings = json!([
+            {"type":"overall","score":5,"pair":null},
+            {"type":"detail","score":1,"pair":1},
+            {"type":"motion","score":4,"pair":3},
+            {"type":"banding","score":2,"pair":2},
+            {"type":"audio","score":5,"pair":null},
+            {"type":"sync","score":3,"pair":3}
+        ]);
+        for (key, rows) in [("readings", &readings), ("ratings", &ratings)] {
+            let mut s = settings();
+            s[key] = rows.clone();
+            assert!(valid(&s));
+            s["experiment"] = Value::Null;
+            s["preview"]["pairs"] = json!([]);
+            assert!(!valid(&s));
+            let mut graph = graph_settings(media);
+            graph["experiment"] = Value::Null;
+            graph["preview"] = Value::Null;
+            assert!(valid(&graph));
+            graph[key] = rows.clone();
+            assert!(!valid(&graph));
+        }
+        let mut s = settings();
+        s["readings"] = readings;
+        s["ratings"] = ratings;
+        s["selection"] = json!({"previewPair":1});
+        assert!(valid(&s));
+        assert_eq!(summary(s.clone()), summary(settings()));
+        for (pointer, bad_values) in [
+            ("/readings", json!([null, {}, [], [[1, 2]]])),
+            ("/readings/0", json!([null, {}, [0], [0, 1, 2]])),
+            ("/readings/0/0", json!([null, "0", false, -1, 1.5, 65])),
+            ("/readings/0/1", json!([null, "1", false, -0.1, 65025.1])),
+            ("/ratings", json!([null, {}, []])),
+            (
+                "/ratings/0",
+                json!([null,[],{"type":"overall","score":1},
+                {"type":"overall","score":1,"other":null},
+                {"type":"overall","score":1,"pair":null,"other":1}]),
+            ),
+            ("/ratings/0/type", json!([null, 3, "", "Overall", "other"])),
+            ("/ratings/0/score", json!([null, "1", true, 0, 1.5, 6])),
+            ("/ratings/0/pair", json!(["1", false, -1, 0, 1.5, 4])),
+        ] {
+            for bad in bad_values.as_array().unwrap() {
+                let mut invalid = s.clone();
+                *invalid.pointer_mut(pointer).unwrap() = bad.clone();
+                assert!(!valid(&invalid), "{pointer} {bad}");
+            }
+        }
+        let rating = s["ratings"][0].clone();
+        s["ratings"] = Value::Array(vec![rating.clone(); 128]);
+        assert!(valid(&s));
+        s["ratings"].as_array_mut().unwrap().push(rating);
+        assert!(!valid(&s));
+    }
+
+    #[test]
+    fn selection_is_scoped_to_the_saved_preview_and_graph() {
+        let a = json!({"sha256":"a".repeat(64)});
+        let b = json!({"sha256":"b".repeat(64)});
+        let media = [&a, &b];
+        let mut s = graph_settings(media);
+        let expected = summary(s.clone());
+        for selection in [
+            json!({"previewPair":0}),
+            json!({"quality":{"row":0,"metric":"neg"}}),
+            json!({"previewPair":2,"quality":{"row":1,"metric":"integer_motion3"}}),
+        ] {
+            s["selection"] = selection;
+            assert!(settings_ok(&s, media));
+            assert_eq!(summary(s.clone()), expected);
+        }
+        for selection in [
+            Value::Null,
+            json!([]),
+            json!({}),
+            json!({"previewPair":0,"extra":true}),
+            json!({"previewPair":null,"quality":{"row":0,"metric":"v1"}}),
+            json!({"previewPair":-1}),
+            json!({"previewPair":0.5}),
+            json!({"previewPair":"0"}),
+            json!({"previewPair":true}),
+            json!({"previewPair":3}),
+            json!({"previewPair":0,"quality":null}),
+            json!({"quality":[]}),
+            json!({"quality":{"row":0}}),
+            json!({"quality":{"metric":"neg"}}),
+            json!({"quality":{"row":0,"metric":"neg","extra":1}}),
+            json!({"quality":{"row":null,"metric":"neg"}}),
+            json!({"quality":{"row":-1,"metric":"neg"}}),
+            json!({"quality":{"row":1.5,"metric":"neg"}}),
+            json!({"quality":{"row":"1","metric":"neg"}}),
+            json!({"quality":{"row":2,"metric":"neg"}}),
+            json!({"quality":{"row":0,"metric":null}}),
+            json!({"quality":{"row":0,"metric":1}}),
+            json!({"quality":{"row":0,"metric":"NEG"}}),
+            json!({"quality":{"row":0,"metric":"integer_adm2"}}),
+        ] {
+            s["selection"] = selection;
+            assert!(!settings_ok(&s, media), "{}", s["selection"]);
+        }
+        s["selection"] = json!({"quality":{"row":1,"metric":"v1"}});
+        s.as_object_mut().unwrap().remove("vmaf_graph");
+        assert!(!settings_ok(&s, media));
+        s["selection"] = json!({"previewPair":0});
+        s["experiment"] = Value::Null;
+        s["preview"]["pairs"] = json!([]);
+        assert!(!settings_ok(&s, media));
+        s["preview"] = Value::Null;
+        assert!(!settings_ok(&s, media));
+    }
+
     #[test]
     fn vmaf_graph_preserves_sparse_rows_without_changing_summary() -> Result<()> {
         let tmp = tempdir()?;
@@ -993,33 +1207,16 @@ mod tests {
         let path = source.join("Tape.json");
         let mut doc: Value = serde_json::from_slice(&fs::read(&path)?)?;
         let media = [&doc["decks"][0], &doc["decks"][1]];
-        let mut s = settings();
+        let mut s = graph_settings(media);
         s["preview"] = Value::Null;
         s["experiment"] = Value::Null;
-        s["vmaf"] = json!({
-            "schema":"videobench.vmaf.v1","scope":"full-files",
-            "engine":"videobench-web-vmaf/2","version":"3.2.1","player":"0.7.0",
-            "source_sha256":[media[0]["sha256"],media[1]["sha256"]],
-            "models":{"neg":"vmaf_v0.6.1neg","v1":"vmaf_v1.0.16_3d0h","legacy":"vmaf_v0.6.1"},
-            "mean_milli":{"neg":1,"v1":93000,"legacy":100000},"counts":[4,5],"scored":2,
-            "target":[640,360],"signal":"bt709","assumed709":[false,false],
-            "kernel":"bicubic","format":"yuv420p"
-        });
-        let expected = summary(s.clone());
-        let mut columns = GRAPH_COLUMNS.to_vec();
-        columns.extend(["integer_aim", "integer_motion3"]);
-        let graph = json!({
-            "schema":"videobench.vmaf-graph.v1","columns":columns,
-            "rows":[
-                [0,1,0,0,92,100,40.12345678901234,44,45,1,0,1,2,-10000,3],
-                [3,4,64,0.001,94,100,39,42,41,0.9,1,2,3,1,10000]
-            ]
-        });
-        s["vmaf_graph"] = graph.clone();
+        let mut score_only = s.clone();
+        score_only.as_object_mut().unwrap().remove("vmaf_graph");
+        let expected = summary(score_only);
         assert!(settings_ok(&s, media));
         assert_eq!(summary(s.clone()), expected);
         let mut lone = settings();
-        lone["vmaf_graph"] = graph.clone();
+        lone["vmaf_graph"] = s["vmaf_graph"].clone();
         assert!(!settings_ok(&lone, media));
         let mut core = s.clone();
         core["vmaf_graph"]["columns"]

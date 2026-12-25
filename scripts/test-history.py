@@ -136,12 +136,32 @@ def test(tmp):
     run('setup', restored)
     history = []
     expected = {'VB01': [], 'VB02': []}
+    graph = dict(schema='videobench.vmaf-graph.v1',
+                 columns=['neg', 'v1', 'legacy', 'psnr_y', 'psnr_cb', 'psnr_cr', 'float_ssim',
+                          'cambi_full_reference', 'cambi_source', 'cambi', 'integer_motion3'],
+                 rows=[[0, 1, 3, 90, 94, 95, 42, 43, 44, 1, 0, 0, 0, 2],
+                       [3, 4, 5, 93.468, 95.2, 95.02, 41, 42, 43, 0.9, 1, 2, 3, 4]])
+    scores = dict(vmaf=dict(evidence('VB01'), scored=2), vmaf_graph=graph)
+    readings = [[0, 0], [64, 65025], [5, 3.25]]
+    ratings = [dict(type='overall', score=4, pair=None), dict(type='detail', score=2, pair=3)]
+    annotated = dict(MEASURED, readings=readings, ratings=ratings)
+    # Same measurements, different positions. Neither the experiment's pair
+    # nor the sparse source indices identify the cursor in either report.
+    first_selection = dict(previewPair=0, quality=dict(row=1, metric='integer_motion3'))
+    second_selection = dict(previewPair=1, quality=dict(row=0, metric='v1'))
     sequence = [('VB01', FLAGGED), ('VB01', MEASURED), ('VB02', FLAGGED),
                 ('VB01', MEASURED), ('VB01', UNPAIRED),
+                ('VB02', dict(MEASURED, readings=readings)),
+                ('VB02', dict(MEASURED, ratings=ratings)),
+                ('VB02', dict(MEASURED, selection=dict(previewPair=2))),
                 ('VB02', dict(MEASURED, vmaf=evidence('VB02'))),
                 ('VB01', dict(UNPAIRED, vmaf=evidence('VB01'))),
                 ('VB01', dict(sides=['a', 'b'], startMs=[0, 0], vmaf=evidence('VB01'))),
-                ('VB01', dict(sides=['a', 'b'], startMs=[0, 0], preview=None, vmaf=evidence('VB01')))]
+                ('VB01', dict(sides=['a', 'b'], startMs=[0, 0], preview=None, vmaf=evidence('VB01'))),
+                ('VB01', dict(sides=['a', 'b'], startMs=[0, 0], **scores,
+                              selection=dict(quality=first_selection['quality']))),
+                ('VB01', dict(annotated, **scores, selection=first_selection)),
+                ('VB01', dict(annotated, **scores, selection=second_selection))]
 
     # Only the newest revision survives. No parent library or exported pair
     # can supply the reports when we list and reopen them again.
@@ -160,9 +180,29 @@ def test(tmp):
             doc = open_pair(library, tape_id, variant, pair, history, latest)
             if latest is None:
                 assert 'preview' not in doc['settings']
+                assert 'selection' not in doc['settings']
             doc['settings'] = settings
             if variant == 'VB01' and 'vmaf' in settings:
                 reject_invalid(library, tape_id, pair, doc)
+            if 'selection' in settings and 'vmaf' not in settings:
+                # A preview-only selection cannot claim another track's review.
+                foreign = dict(doc, review_id=expected['VB01'][-1]['review_id'])
+                (pair / 'Tape.json').write_text(json.dumps(foreign))
+                run('record', library, tape_id, variant, pair, reject=True)
+            if settings.get('selection') == first_selection:
+                before = set(library.iterdir())
+                for invalid in (dict(readings=readings[:2]), dict(readings=readings + [[0, 0]]),
+                                dict(ratings=[dict(type='audio', score=4, pair=0)]),
+                                dict(ratings=[dict(type='overall', score=3)])):
+                    bad = dict(doc, settings=dict(settings, **invalid))
+                    (pair / 'Tape.json').write_text(json.dumps(bad))
+                    run('record', library, tape_id, variant, pair, reject=True)
+                for invalid in (None, {}, dict(previewPair=3), dict(quality=dict(row=2, metric='neg')),
+                                dict(quality=dict(row=0, metric='integer_motion2'))):
+                    bad = dict(doc, settings=dict(settings, selection=invalid))
+                    (pair / 'Tape.json').write_text(json.dumps(bad))
+                    run('record', library, tape_id, variant, pair, reject=True)
+                assert set(library.iterdir()) == before
             (pair / 'Tape.json').write_text(json.dumps(doc))
             saved = run('record', library, tape_id, variant, pair)
             parent, tape_id = tape_id, saved['id']
@@ -202,7 +242,8 @@ def test(tmp):
     assert {p.name: p.read_bytes() for p in existing.iterdir()} == before
     assert run('verify', restored, tape_id) == saved
     reject_reassigned_report(tmp, restored, tape_id)
-    print('PASS nine reviews, distinct IDs for repeated settings, latest and historical pairs, '
+    print(f'PASS {len(history)} reviews, readings, ratings, saved preview pairs and quality positions, '
+          'distinct IDs for repeated settings, latest and historical pairs, '
           'portable summaries, VMAF alone and with zero preview pairs, rejected selectors, '
           'wrong media, programs, transport labels and re-pinned variant tampering')
 

@@ -18,7 +18,7 @@ The [open command](../README.md#reopen-a-measured-comparison) creates a new priv
 | --- | --- |
 | `A.mp4` | Verified master, including any material before the encoded excerpt |
 | `B.mp4` | Verified selected encode |
-| `Tape.json` | VideoBench A/B manifest, deck SHA-256 and sizes, start milliseconds, optional length, optional preview, full-file VMAF summary and optional graph rows for this track |
+| `Tape.json` | VideoBench A/B manifest, deck SHA-256 and sizes, start milliseconds, optional length, saved preview, readings, ratings, VMAF scores, graph rows and viewing selections when available |
 | `Review.json` | `ensomnia.review.v2` receipt with the source tape ID, selected variant ID, selected review ID when present, SHA-256 of the exact Tape.json bytes, recipe, all track readbacks and review history |
 
 The actual extensions follow the library files. The supported set is MP4, MOV and WebM. The browser pair reader has a 256 MiB limit per recording. The manifest uses the existing VideoBench `groovy-tape/1` interchange format. No background service or upload is needed.
@@ -40,6 +40,46 @@ A preview retains both ordered arrays of microsecond timestamps and the index pa
 The new revision includes the complete recordings, previous reviews, new review and parent ID. Select the new ID to reopen the latest result. Each variant retains a separate last review. The prior revision is unchanged. A revision supports up to 64 reviews, each with up to 16,000 samples per side and 16,000 ordered pairs. Each stored review and each exported `Tape.json` is limited to 4 MiB including any graph. The library index and exchange receipt each fit within 64 KiB.
 
 The read-only local viewer shows summary counts and recipe details. It never serves the numeric report files through the media endpoint. Run `tapedeck verify` for full integrity checks and [save a private copy](native-storage.md) to keep a revision off the local disk. A remote save of one revision includes its declared reports and recording bytes. Keep separate backups of any previous revision IDs you plan to reopen independently.
+
+## Preview readings and ratings
+
+A measured preview with at least one matched pair can save `settings.readings`, `settings.ratings` or both. They work independently of the selected viewing position and the two-rate experiment. Omit either field when unavailable. TapeDeck keeps these details in each review’s report and leaves the history summary unchanged.
+
+| Field | Saved values |
+| --- | --- |
+| `readings` | One `[distance, mse]` array per matched pair, in the same order as `preview.pairs`. Hash distance is an integer from 0 through 64. Mean squared error is a finite number from 0 through 65,025. |
+| `ratings` | An array of 1–128 objects. Each object has exactly three keys. The `type` is `overall`, `detail`, `motion`, `banding`, `audio` or `sync`. The `score` is an integer from 1 through 5. The required `pair` is either a one-based pair number within the preview or an explicit `null` for an unassigned rating. |
+
+For example, with two matched pairs, the detail rating below refers to the second pair. A viewing position of `previewPair: 1` selects that same pair.
+
+```json
+{
+  "readings": [[0, 0], [4, 2.5]],
+  "ratings": [
+    {"type": "overall", "score": 4, "pair": null},
+    {"type": "detail", "score": 3, "pair": 2}
+  ]
+}
+```
+
+Save numbers as JSON numbers. Only a rating’s `pair` may be null. An empty array, a missing pair key or an out-of-range value fails validation.
+
+## Saved viewing positions
+
+Each measured review can include `settings.selection` in `Tape.json`. For example, the following selection opens the second matched preview pair and the first graph row with the `v1` metric.
+
+```json
+{"previewPair":1,"quality":{"row":0,"metric":"v1"}}
+```
+
+Save either field or both. Omit `selection` when neither is available. Empty objects, extra fields and null values are invalid.
+
+- `previewPair` is a zero-based integer index into this review’s `preview.pairs`. A preview with zero matches has no selectable pair. The two-rate experiment keeps its own `pairIndex`.
+- `quality` requires exactly `row` and `metric`. The row is a zero-based integer index into this review’s `vmaf_graph.rows`, even when the source frame numbers have gaps. The metric must exactly match a string in this graph’s `columns`. A score summary alone cannot support a graph selection.
+
+`tapedeck open LIBRARY ID VARIANT OUTPUT --review REVIEW_ID` restores the positions saved with the requested review. Omitting `--review` restores the latest review for the chosen track. Earlier reviews without positions reopen unchanged. The history summary and receipt omit the positions.
+
+TapeDeck verifies positions, readings and ratings with the rest of the report during recording, reading and restore. A non-null `review_id` supplied with these fields must belong to this tape and track. Queue imports reject `selection`, `readings` and `ratings` on the queue, source or any variant, including each direct `settings` object.
 
 ## Full-file VMAF
 

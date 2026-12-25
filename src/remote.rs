@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn restore_rechecks_vmaf_against_the_archived_variant() -> Result<()> {
+    fn restore_rechecks_vmaf_and_selection_against_the_archived_variant() -> Result<()> {
         use serde_json::json;
         run(async {
             let store = InMemory::new();
@@ -501,9 +501,16 @@ mod tests {
                 "source_sha256":[original["master"]["sha256"], original["variants"][0]["sha256"]],
                 "models":{"neg":"vmaf_v0.6.1neg","v1":"vmaf_v1.0.16_3d0h","legacy":"vmaf_v0.6.1"},
                 "mean_milli":{"neg":91734,"v1":94600,"legacy":95010},"counts":[48,47],
-                "scored":46,"target":[640,360],"signal":"bt709","assumed709":[false,false],
+                "scored":1,"target":[640,360],"signal":"bt709","assumed709":[false,false],
                 "kernel":"bicubic","format":"yuv420p"
             });
+            doc["settings"]["vmaf_graph"] = json!({
+                "schema":"videobench.vmaf-graph.v1",
+                "columns":["neg","v1","legacy","psnr_y","psnr_cb","psnr_cr","float_ssim",
+                    "cambi_full_reference","cambi_source","cambi"],
+                "rows":[[3,4,5,91.734,94.6,95.01,42,43,44,1,0,0,0]]
+            });
+            doc["settings"]["selection"] = json!({"quality":{"row":0,"metric":"neg"}});
             fs::write(pair.join("Tape.json"), serde_json::to_vec(&doc)?)?;
             let mut saved = archive::record(&local, parent, "VB01", &pair)?;
             let id = saved["id"].as_str().unwrap();
@@ -511,23 +518,39 @@ mod tests {
             upload(&store, &local, id, &base).await?;
             download(&store, &restored, id, &base).await?;
             assert_eq!(archive::verify(&restored, id)?, saved);
+            let reopened = tmp.path().join("reopened");
+            archive::open_pair(&restored, id, "VB01", &reopened)?;
+            let result: Value = serde_json::from_slice(&fs::read(reopened.join("Tape.json"))?)?;
+            assert_eq!(result["settings"], doc["settings"]);
 
-            // All object digests match, but the review now claims a different encode.
             saved.as_object_mut().unwrap().remove("id");
-            saved["experiment"]["history"][0]["variant"] = json!("VB02");
-            let raw = serde_json::to_vec(&saved)?;
-            let forged = format!("{:x}", Sha256::digest(&raw));
-            let other = location("tests", &forged)?;
-            for (_, sha, _) in members(&saved) {
-                store
-                    .copy(&part(&base, sha, 0), &part(&other, sha, 0))
-                    .await?;
+            // Re-pin the report after assigning a different encode or using
+            // a source frame number as the row. Every object digest matches.
+            for (variant, index) in [("VB02", 0), ("VB01", 3)] {
+                doc["settings"]["selection"]["quality"]["row"] = json!(index);
+                let report = Bytes::from(serde_json::to_vec(&doc["settings"])?);
+                let row = &mut saved["experiment"]["history"][0];
+                row["variant"] = json!(variant);
+                row["bytes"] = json!(report.len());
+                row["sha256"] = json!(format!("{:x}", Sha256::digest(&report)));
+                let raw = serde_json::to_vec(&saved)?;
+                let forged = format!("{:x}", Sha256::digest(&raw));
+                let other = location("tests", &forged)?;
+                for (name, sha, _) in members(&saved) {
+                    if name == "review01.json" {
+                        create(&store, &part(&other, sha, 0), report.clone()).await?;
+                    } else {
+                        store
+                            .copy(&part(&base, sha, 0), &part(&other, sha, 0))
+                            .await?;
+                    }
+                }
+                store.put(&other.child("tape.json"), raw.into()).await?;
+                let err = download(&store, &restored, &forged, &other)
+                    .await
+                    .unwrap_err();
+                assert_eq!(err.to_string(), "Invalid measured comparison");
             }
-            store.put(&other.child("tape.json"), raw.into()).await?;
-            let err = download(&store, &restored, &forged, &other)
-                .await
-                .unwrap_err();
-            assert_eq!(err.to_string(), "Invalid measured comparison");
             assert_eq!(fs::read_dir(restored)?.count(), 1);
             Ok(())
         })
