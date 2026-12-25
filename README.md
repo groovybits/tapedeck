@@ -4,9 +4,9 @@ TapeDeck keeps a master recording, its encodes and their reviews together in a p
 
 [Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference) · [Credits & contributions](https://ensomnia.net/lab/credits/)
 
-**[Suite 0.6.0 source](https://github.com/groovybits/tapedeck/tree/e95665bc4b04d2713380335153d8f9d552b4b145)** · **0.7.0 in development**
+**Perception Studio 0.7.0 release candidate** · [Candidate changes](CHANGELOG.md) · [Previous 0.6.0 source](https://github.com/groovybits/tapedeck/tree/e95665bc4b04d2713380335153d8f9d552b4b145)
 
-This checkout adds side-by-side review history, [saved picture, transport and VMAF graphs](docs/reviews.md#picture-and-transport-graphs), recipe export and [private release decisions by outlet](docs/rights.md) for 0.7.0.
+Compare two saved reviews, return to a [picture, transport or VMAF graph](docs/reviews.md#picture-and-transport-graphs), or repeat a recipe. [Recover a program and two encodes](docs/recover-program.md) to check which recording each one used and what the operator approved for each outlet.
 
 **[Try the live player](https://ensomnia.net/lab/videobench/)** · Start with **Test Signals → Quick test card → Run reel**. For your own clips, use **TapeDeck** to keep the decks together. The browser shelf and the Rust library are separate stores.
 
@@ -62,11 +62,17 @@ To share a result, [export a report, collect ratings or post steps to repeat the
 
 ### Compare saved reviews
 
-In the **0.7 development viewer**, open a revision with two reviews of the same encode. Expand its details below the player and choose **Selected review** and **Compare with**. Check the time windows and capture warnings first. Pair counts describe sample coverage. [See how to reopen either result](docs/workflows.md#compare-saved-reviews).
+In the local viewer, open a revision with two reviews of the same encode. Expand its details below the player and choose **Selected review** and **Compare with**. Check the time windows and capture warnings first. Pair counts describe sample coverage. [See how to reopen either result](docs/workflows.md#compare-saved-reviews).
 
 ### Rerun a recipe
 
-With the **0.7 development build**, [export a queue recipe](docs/workflows.md#rerun-a-recipe) for one encode or the whole batch. TapeDeck supplies the checked master and settings. Start the next run in VideoBench and keep its results separately.
+[Export a queue recipe](docs/workflows.md#rerun-a-recipe) for one encode or the whole batch. TapeDeck supplies the checked master and settings. Start the next run in VideoBench and keep its results separately.
+
+## Check a program after restore
+
+Keep the review of the original program copy on a source tape. Use that exact copy as your queue master. Each encode keeps its own measurements and [outlet decision](docs/rights.md). A source link verifies that the master matches the reviewed copy, even after restoring the two tapes into different libraries.
+
+**Back up the decision and link folders separately.** Keep their IDs in a trusted record. The [recovery guide](docs/recover-program.md) covers the order of operations. TapeDeck can check whether an operator approved a particular outlet. It does not publish or control viewer access.
 
 ## Use a container
 

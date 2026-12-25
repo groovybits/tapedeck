@@ -2,7 +2,7 @@
 
 [Start a library](../README.md#start-a-library) · [Import a queue](#import-a-queue) · [Record a pair](#measure-and-record-a-pair) · [Compare reviews](#compare-saved-reviews) · [Repeat an encode](#rerun-a-recipe) · [Commands](#command-reference)
 
-These examples use the development checkout on macOS or Linux. The coordinated [0.6.0 release](https://github.com/groovybits/tapedeck/tree/e95665bc4b04d2713380335153d8f9d552b4b145) supports local libraries, queue imports and reopening the latest preview. Use matching development builds for 0.7 features including stored full-file VMAF, review selection and recipe export.
+These examples use the coordinated 0.7.0 release candidate on macOS or Linux. Use matching VideoBench and TapeDeck builds for saved graphs, review selection and recipe export. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
 
 Start from the TapeDeck checkout. If you opened a new shell, run `cargo build --locked` and set `td="$PWD/target/debug/tapedeck"`. Rust handles the catalog, streaming, file checks and storage transfers. The viewer uses Rust compiled to WebAssembly for title search and the browser’s decoder for playback. Keep your own recordings, libraries, exports and credentials outside Git.
 
@@ -58,7 +58,7 @@ Set `REVISION` to the new ID printed by `record`. Verify that revision and expor
 
 Open `reopened` in VideoBench to read the saved result without rerunning analysis. In **Report**, choose **View saved graphs** when available to inspect each scored picture pair and export the values as CSV. A summary-only review still shows its scores. Another variant opens with its own latest review or its original cues. The original tape ID still opens the previous revision.
 
-Preview measurements retain the sample map, unpaired timestamps and capture warnings. When available, the development build also stores [readings and ratings](reviews.md#preview-readings-and-ratings), [audio levels and drift](reviews.md#preview-audio-levels-and-drift) and [viewing positions](reviews.md#saved-viewing-positions).
+Preview measurements retain the sample map, unpaired timestamps and capture warnings. When available, TapeDeck also stores [readings and ratings](reviews.md#preview-readings-and-ratings), [audio levels and drift](reviews.md#preview-audio-levels-and-drift) and [viewing positions](reviews.md#saved-viewing-positions).
 
 [Full-file VMAF](reviews.md#full-file-vmaf) keeps the model means, scoring conditions and optional graph data independently of the preview window. The review excludes raw model reports, rendered pictures, audio samples, job logs and private paths. Portable A/B folders support MP4, MOV and WebM. TapeDeck can separately archive compatible TS or MKV recordings. Allow space for a full copy of each revision and choose a fresh output folder outside the library.
 
@@ -121,7 +121,7 @@ Podman accepts the same build and run arguments. The container defaults to UID 6
 
 ## Check a release decision
 
-[Record and verify separate outlet grants](rights.md) for one measured cut in the 0.7 development CLI. Export the chosen decision separately before a backup. A fresh tape restore carries no automatic approval.
+[Check an outlet decision](rights.md) against one measured cut. If the queue master is a reviewed program copy, [save a link to its source](recover-program.md). Keep each decision and link outside the tape backup and retain their IDs independently. A fresh tape restore carries no automatic approval.
 
 ## Private backups
 

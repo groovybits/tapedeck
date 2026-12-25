@@ -33,7 +33,7 @@ The actual extensions follow the library files. The supported set is MP4, MOV an
 
 ## Which evidence survives
 
-`tapedeck record` takes a saved, measured A/B folder. It rehashes both clips and compares their lengths and hashes against the selected library members. It rejects inconsistent deck order, a different recording, invalid indices or a folder with neither a preview nor a full-file score. See [Save from browser VideoBench](../README.md#save-from-browser-videobench) for the automatic and manual analysis controls.
+`tapedeck record` takes a saved, measured A/B folder. It rehashes both clips and compares their lengths and hashes against the selected library members. It rejects inconsistent deck order, a different recording, invalid indices or a folder without a preview, a supported packet report or a full-file score. See [Save from browser VideoBench](../README.md#save-from-browser-videobench) for the automatic and manual analysis controls.
 
 A preview retains both ordered arrays of microsecond timestamps and the index pairs into those arrays. A timestamp absent from a pair stays unpaired. This alone cannot tell whether a picture was lost on the network. The seek, skipped, partial and truncated flags remain part of the record. A two-rate experiment, if present, retains its selected pair, rates, distance and measured error.
 
@@ -132,7 +132,7 @@ The optional `settings.picture` object records `side` (0 or 1), `metric` and two
 
 Mac TS remuxes can carry `settings.packets` on either or both decks. Each graph describes the chosen program, video PID, PCR PID, original recording size and packet boundaries. Its 96 sections show the video packet count, total packet count, mux errors and maximum PCR spacing in milliseconds. A Mac remux with a saved audio selection also carries the original `audioPID` and an `audio` array of 96 packet counts. They describe the same sections as the video graph. Older saves and video-only copies omit both. Packet counts measure traffic. See the audio levels for loudness. Null spacing means no measured interval. PCR describes the stream clock. Measuring network arrivals requires a separate capture.
 
-Record the original Mac tape folder to add packet measurements. The selected MP4 can travel with the report while the original TS stays with you. Reopening the report uses the selected revision, even for a packet-only review with zero pairs. Keep the TS to switch programs, run another scan or capture a new graph. Queue imports and full-file VMAF reviews exclude these packet graphs.
+Record the original Mac tape folder to add packet measurements. The selected MP4 can travel with the report while the original TS stays with you. Reopening the report uses the selected revision, even for a packet-only review with zero pairs. Keep the TS to switch programs, run another scan or capture a new graph. Queue imports and full-file VMAF reviews exclude these packet graphs. If a reviewed program copy becomes the queue master, [link it to the chosen rendition](recover-program.md) to preserve the connection across restores.
 
 ## Full-file VMAF
 

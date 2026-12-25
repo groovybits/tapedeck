@@ -33,7 +33,7 @@ Imagine a show premiering at 8 pm. The station sends the same approved version t
 
 | Target | What to build | How to demonstrate it |
 | --- | --- | --- |
-| **0.7.0** | Give each title, episode, tape revision and rendition a stable ID. Attach the approved program, audio tracks, captions, art, quality review and release rules. Record separate broadcast, live streaming, catch-up and on-demand rights. | Save two cuts with different rights. Reopen the exact approved cut and its settings. A draft or missing grant cannot go public. |
+| **0.7.0 candidate** | Link a reviewed program copy to an encode and record separate outlet decisions for each rendition. | Restore both tapes, import the decisions, verify the source link and test each outlet. A draft or an omitted grant must fail the local check. |
 | **0.8.0** | Send the same program to MPEG-TS and adaptive HLS together. Keep unrelated services separate. Verify clocks, keyframes, audio, captions, ad markers and metadata. | Play a selected program through both paths. Switch rendition while monitoring the broadcast output. Recover each independently. |
 | **0.9.0** | Schedule a premiere, repeats, catch-up and expiry with explicit time zones. Preview eligibility by viewer, channel, region and time. Route a blackout slate or substitute independently per output. | Rehearse a restricted segment, a schedule correction and an expired grant. Check both recordings against the as-run log and verify the online schedule after restart. |
 | **1.0.0** | Prove simultaneous station and streaming operation under load. Verify access enforcement on the origin and recheck permission when playback renews. | Interrupt one destination, restart the scheduler and restore the library. Verify continuity on the other output, no duplicate events and no unauthorized access to restricted files. |
@@ -43,13 +43,17 @@ Keep the original, private measurements, unpublished cuts and credentials outsid
 
 ## 0.7.0 · Reproduce an experiment
 
-In development, the local viewer compares two saved previews for a variant. Reopen either by ID or export a queue recipe for another run. Next connect the full measurement history to the player and the encoder controls.
+**Release candidate.** Compare saved reviews of the same encode, reopen a selected pair or gap and inspect the available picture, audio, packet and VMAF evidence. Export a checked recipe to repeat one encode or a full sweep. Each new review has its own ID.
 
-Keep a versioned history of results per tape and variant. Record the source identity, settings, window and software version with scores, unpaired ranges, audio, transport readings, ratings and notes. Show which checks were skipped. Reopen results without repeating analysis. Save a new revision when the settings change.
+The [two-encode recovery exercise](docs/recover-program.md) uses one program with stereo audio, one AAC encode and a video-only encode. Restore the source and queue tapes into fresh libraries. Check the original program and PIDs, both saved reviews and the separate decisions for broadcast, live, catch-up and on-demand viewing.
+
+Keep decisions and source links outside the media backup. A packet review can identify one selected audio PID. Caption and artwork references are file digests only. Delivery, scheduled expiry and viewer access enforcement remain future work.
 
 ## 0.8.0 · Broadcast and streaming exchange
 
 Keep track of the selected program and its clocks, audio, captions and cues as it moves from MPEG-TS to HLS and back.
+
+**Planned local recording option.** Start a phone camera, desktop webcam or screen recording from either VideoBench tuner. Choose a front or rear camera, or share a supported screen, window or tab. Ask for permission when recording starts, show a preview and stop control, and leave the other tuner running if access is denied or sharing stops. Keep the finished clip local for comparison, VMAF and saving to TapeDeck. These inputs are planned for 0.8.0.
 
 **Available today** · [Reopen a measured pair](docs/workflows.md#measure-and-record-a-pair) in VideoBench and [share an exported report](https://github.com/groovybits/videobench/blob/main/SHARING.md). TapeDeck's S3 and MinIO commands keep backups private.
 

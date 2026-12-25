@@ -1,13 +1,12 @@
 # TapeDeck changes
 
-## In development · Compare and repeat saved work
+## 0.7.0 release candidate · Compare, repeat and recover a review
 
-* Reopen a selected preview pair and full-file VMAF metric and row by review. Keep each revision’s preview readings and personal ratings separate.
-
-* Keep full-file VMAF results with the exact pair of recordings, even if you skipped the preview. Compare scored counts and mean scores separately from preview coverage.
-* Pick two reviews of the same encode in the local viewer. Compare sample coverage, time windows and capture warnings side by side.
-* List saved measurements with `tapedeck reviews` and open a specific one with `--review` from a later tape revision.
-* Use `tapedeck recipe` to export the checked master and one or all saved queue settings for another run.
+* Compare two saved reviews of the same encode. Check the time windows, unpaired samples and capture warnings, then reopen either result by review ID.
+* Keep the selected pair or gap, picture readings, ratings, audio levels and available drift measurements with that review. Reopen full-file VMAF graphs and metric selections independently of the preview.
+* Save the selected program, video PID and available audio PID with the original transport packet graph. [Link a reviewed program copy to each queue rendition](docs/recover-program.md) and verify the link after restoring both tapes.
+* Use `tapedeck recipe` to export the verified master with one or all queue settings. A new encode starts with its own review history.
+* [Record a private decision](docs/rights.md) for broadcast, live streaming, catch-up and on-demand viewing. Drafts and unlisted outlets fail the eligibility check. Keep exported decisions and source links separately from the tape backup. These checks do not publish or restrict playback.
 
 ## 0.6.0 · Resume interrupted backups
 
