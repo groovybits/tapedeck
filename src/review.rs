@@ -406,7 +406,20 @@ fn valid_packet_snapshot(s: &Value) -> bool {
     let Some(pcr) = s.get("pcrPid") else {
         return false;
     };
-    if !s.as_object().is_some_and(|o| o.len() == 12)
+    // Older graphs and video-only copies omit both audio fields.
+    let audio = match (s.get("audioPID"), s.get("audio")) {
+        (None, None) => None,
+        (Some(pid), Some(bins))
+            if in_range(pid, 16, 8190)
+                && pid != &s["pid"]
+                && bins.as_array().is_some_and(|a| a.len() == 96) =>
+        {
+            Some(bins)
+        }
+        _ => return false,
+    };
+    let fields = if audio.is_some() { 14 } else { 12 };
+    if !s.as_object().is_some_and(|o| o.len() == fields)
         || s["scope"] != "original"
         || !in_range(&s["program"], 1, 65_535)
         || !in_range(&s["pid"], 16, 8190)
@@ -425,15 +438,26 @@ fn valid_packet_snapshot(s: &Value) -> bool {
         return false;
     }
     let mut has_video = false;
+    let mut has_audio = false;
     let mut start = 0;
     for i in 0..96 {
         let end = ((i as u64 + 1) * packets).div_ceil(96);
         let n = end - start;
         start = end;
-        let video = &s["video"][i];
+        let Some(video) = s["video"][i].as_u64().filter(|&v| v <= n) else {
+            return false;
+        };
         let ms = &s["pcrMs"][i];
+        if let Some(audio) = audio {
+            let count = &audio[i];
+            if !in_range(count, 0, n - video)
+                || (!ms.is_null() && pcr == &s["audioPID"] && count == 0)
+            {
+                return false;
+            }
+            has_audio |= count != 0;
+        }
         if s["bins"][i].as_u64() != Some(n)
-            || !in_range(video, 0, n)
             || !in_range(&s["errors"][i], 0, 188 * n)
             || (!ms.is_null()
                 && (n == 0
@@ -447,7 +471,7 @@ fn valid_packet_snapshot(s: &Value) -> bool {
         }
         has_video |= video != 0;
     }
-    has_video
+    has_video && (audio.is_none() || has_audio)
 }
 
 fn valid_packets(packets: &Value, settings: &Value, media: [&Value; 2]) -> bool {
@@ -970,14 +994,14 @@ fn transport_label(label: &str) -> bool {
     matches_transport_label(label, None)
 }
 
-fn matches_transport_label(label: &str, expected_program: Option<u64>) -> bool {
+fn matches_transport_label(label: &str, snapshot: Option<&Value>) -> bool {
     let Some((_, suffix)) = label.rsplit_once('(') else {
         return false;
     };
     // VMAF must also exclude renamed copies with case changes. A new packet
     // report requires the exact spelling emitted by the Mac remuxer.
     let normalized;
-    let (suffix, prefix, separator) = if expected_program.is_some() {
+    let (suffix, prefix, separator) = if snapshot.is_some() {
         (suffix, "TS copy ", " · P")
     } else {
         normalized = suffix.to_ascii_lowercase();
@@ -987,20 +1011,22 @@ fn matches_transport_label(label: &str, expected_program: Option<u64>) -> bool {
         return false;
     };
     if kind == "ts preview" {
-        return expected_program.is_none();
+        return snapshot.is_none();
     }
     let Some(copy) = kind.strip_prefix(prefix) else {
         return false;
     };
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    copy.strip_suffix(" · video only")
-        .unwrap_or(copy)
-        .split_once(separator)
-        .is_some_and(|(index, program)| {
-            digits(index)
-                && digits(program)
-                && expected_program.is_none_or(|p| program.parse::<u64>() == Ok(p))
-        })
+    let copy = match copy.strip_suffix(" · video only") {
+        Some(_) if snapshot.is_some_and(|s| s.get("audioPID").is_some()) => return false,
+        Some(name) => name,
+        None => copy,
+    };
+    copy.split_once(separator).is_some_and(|(index, program)| {
+        digits(index)
+            && digits(program)
+            && snapshot.is_none_or(|s| program.parse::<u64>().is_ok_and(|p| s["program"] == p))
+    })
 }
 
 /// Save a VideoBench pair as a fresh immutable revision. A caller can retain the
@@ -1071,9 +1097,9 @@ pub fn record(root: &Path, id: &str, variant: &str, pair_dir: &Path) -> Result<V
                     .is_some_and(|s| &s["packets"][side] == snapshot);
             if deck.as_object().map(|o| o.len()) != Some(5)
                 || !(carried
-                    || deck["label"].as_str().is_some_and(|label| {
-                        matches_transport_label(label, snapshot["program"].as_u64())
-                    }))
+                    || deck["label"]
+                        .as_str()
+                        .is_some_and(|label| matches_transport_label(label, Some(snapshot))))
             {
                 return Err("Packet measurements must match the selected TS copy program".into());
             }
@@ -1339,6 +1365,54 @@ mod tests {
         s
     }
 
+    fn packet_snapshot_with_audio(pid: u64, bin: usize) -> Value {
+        let mut s = packet_snapshot();
+        s["sourceBytes"] = json!(187 + 192 * 188);
+        s["packets"] = json!(192);
+        s["bins"] = json!(vec![2; 96]);
+        s["video"] = json!(vec![1; 96]);
+        s["audioPID"] = json!(pid);
+        s["audio"] = json!(vec![0; 96]);
+        s["audio"][bin] = json!(1);
+        s
+    }
+
+    #[test]
+    fn packet_audio_requires_a_distinct_pid_and_matching_packet_counts() {
+        let s = packet_snapshot_with_audio(257, 48);
+        assert!(valid_packet_snapshot(&s));
+        for pid in [16, 8190] {
+            assert!(valid_packet_snapshot(&packet_snapshot_with_audio(pid, 0)));
+        }
+        for key in ["audioPID", "audio"] {
+            let mut bad = s.clone();
+            bad.as_object_mut().unwrap().remove(key);
+            assert!(!valid_packet_snapshot(&bad));
+            bad["extra"] = Value::Null;
+            assert!(!valid_packet_snapshot(&bad));
+        }
+        for (pointer, values) in [
+            ("/audioPID", json!([null, 0, 15, 256, 8191, 257.5, "257"])),
+            (
+                "/audio",
+                json!([null, {}, vec![0; 96], vec![1; 95], vec![1; 97]]),
+            ),
+            ("/audio/0", json!([null, -1, 0.5, "1", 2, u64::MAX])),
+        ] {
+            for value in values.as_array().unwrap() {
+                let mut bad = s.clone();
+                *bad.pointer_mut(pointer).unwrap() = value.clone();
+                assert!(!valid_packet_snapshot(&bad), "{pointer} {value}");
+            }
+        }
+        let mut timed = s;
+        timed["pcrPid"] = json!(257);
+        assert!(!valid_packet_snapshot(&timed)); // Only bin 48 has audio.
+        timed["pcrMs"][0] = Value::Null;
+        timed["pcrMs"][48] = json!(0);
+        assert!(valid_packet_snapshot(&timed));
+    }
+
     #[test]
     fn packet_sections_follow_original_bytes_and_pcr_pid() {
         let s = packet_snapshot();
@@ -1461,6 +1535,54 @@ mod tests {
         opened["settings"]["packets"]["b"]["program"] = json!(102);
         fs::write(&file, serde_json::to_vec(&opened)?)?;
         assert!(record(&root, next, "VB01", &out).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn packet_audio_follows_the_selected_review_and_copy_label() -> Result<()> {
+        let tmp = tempdir()?;
+        let dir = tmp.path();
+        let root = dir.join("shelf");
+        let base = sample(dir)?;
+        let id = base["id"].as_str().unwrap();
+        let source = dir.join("pair");
+        open_pair(&root, id, "VB01", &source)?;
+        let file = source.join("Tape.json");
+        let mut doc: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        let first = packet_snapshot_with_audio(257, 48);
+        let second = packet_snapshot_with_audio(258, 95);
+        doc["settings"]["packets"] = json!({"b":first});
+        doc["decks"][1]["label"] = json!("input (TS copy 2 · P101 · video only).mp4");
+        fs::write(&file, serde_json::to_vec(&doc)?)?;
+        assert!(record(&root, id, "VB01", &source).is_err());
+        doc["decks"][1]["label"] = json!("input (TS copy 2 · P101).mp4");
+        fs::write(&file, serde_json::to_vec(&doc)?)?;
+        let saved = record(&root, id, "VB01", &source)?;
+        doc["settings"]["packets"]["b"] = second.clone();
+        fs::write(&file, serde_json::to_vec(&doc)?)?;
+        let next = record(&root, saved["id"].as_str().unwrap(), "VB01", &source)?;
+        let latest = next["id"].as_str().unwrap();
+        assert_eq!(verify(&root, latest)?, next);
+        let rows = reviews(&root, latest, "VB01")?;
+        assert_ne!(rows[0]["review_id"], rows[1]["review_id"]);
+        for (i, expected) in [first, second].iter().enumerate() {
+            let out = dir.join(format!("revision{i}"));
+            let key = rows[i]["review_id"].as_str().unwrap();
+            open_review(&root, latest, "VB01", &out, Some(key))?;
+            let file = out.join("Tape.json");
+            let reopened: Value = serde_json::from_slice(&fs::read(&file)?)?;
+            assert_eq!(&reopened["settings"]["packets"]["b"], expected);
+            assert_eq!(reopened["decks"][1]["label"], "VB01.mp4");
+            record(&root, latest, "VB01", &out)?;
+            // A canonical label may only carry the selected evidence unchanged.
+            for key in ["audioPID", "audio"] {
+                let mut changed = reopened.clone();
+                changed["settings"]["packets"]["b"][key] =
+                    packet_snapshot_with_audio(259, 0)[key].clone();
+                fs::write(&file, serde_json::to_vec(&changed)?)?;
+                assert!(record(&root, latest, "VB01", &out).is_err(), "{key}");
+            }
+        }
         Ok(())
     }
 
