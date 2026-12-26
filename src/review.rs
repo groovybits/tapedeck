@@ -27,30 +27,51 @@ fn allowed(v: &Value, values: &str) -> bool {
 
 // Accept declarative VideoBench settings only. Even a fully pinned manifest
 // cannot turn the local archive into an arbitrary metadata or command channel.
-fn variant_ok(v: &Value) -> bool {
+fn variant_ok(v: &Value, track: &Value) -> bool {
     let Some(v) = v.as_object() else {
         return false;
     };
+    const SOFTWARE: &str = "ultrafast superfast veryfast faster fast medium slow slower veryslow";
+    const FULL: &str = "yuv420p yuv420p10le yuv422p yuv422p10le yuv444p yuv444p10le";
+    const YUV420: &str = "yuv420p yuv420p10le";
+    let encoder = match v.get("codec") {
+        None => "libx264",
+        Some(value) => value.as_str().unwrap_or_default(),
+    };
+    let (codec, presets, formats, min_side) = match encoder {
+        "libx264" => ("h264", SOFTWARE, FULL, 16),
+        "libx265" => ("hevc", SOFTWARE, FULL, 16),
+        "libsvtav1" => ("av1", "veryfast fast medium slow", YUV420, 64),
+        "h264_videotoolbox" | "h264_nvenc" | "h264_qsv" => ("h264", "default", "yuv420p", 64),
+        "hevc_videotoolbox" | "hevc_nvenc" | "hevc_qsv" => ("hevc", "default", YUV420, 64),
+        _ => return false,
+    };
+    let software_avc_hevc = matches!(encoder, "libx264" | "libx265");
+    // Early queues omitted optional readbacks. If present they must agree with
+    // this variant, even when the export contains several identical movies.
+    if track.get("codec").is_some_and(|actual| actual != codec)
+        || ["width", "height"].iter().any(|key| {
+            v.get(*key)
+                .zip(track.get(*key))
+                .is_some_and(|(a, b)| a != b)
+        })
+    {
+        return false;
+    }
     v.contains_key("preset")
         && (v.contains_key("crf") != v.contains_key("bitrate_kbps"))
         && v.contains_key("width") == v.contains_key("height")
         && v.iter().all(|(k, s)| match k.as_str() {
-            "preset" => allowed(
-                s,
-                "ultrafast superfast veryfast faster fast medium slow slower veryslow",
-            ),
-            "codec" => allowed(s, "libx264 libx265"),
-            "pixel_format" => allowed(
-                s,
-                "yuv420p yuv420p10le yuv422p yuv422p10le yuv444p yuv444p10le",
-            ),
+            "preset" => allowed(s, presets),
+            "codec" => true, // Exact encoder allowlist above.
+            "pixel_format" => allowed(s, formats),
             "fps" => allowed(s, "24000/1001 24 25 30000/1001 30 50 60000/1001 60"),
-            "crf" => in_range(s, 0, 51),
+            "crf" => (software_avc_hevc || encoder == "libsvtav1") && in_range(s, 0, 51),
             "bitrate_kbps" => in_range(s, 1, 1_000_000),
             "max_gop" => in_range(s, 1, 600),
-            "max_b_frames" => in_range(s, 0, 16),
-            "width" => in_range(s, 16, 3840),
-            "height" => in_range(s, 16, 2160),
+            "max_b_frames" => software_avc_hevc && in_range(s, 0, 16),
+            "width" => in_range(s, min_side, 3840),
+            "height" => in_range(s, min_side, 2160),
             "audio_kbps" => matches!(s.as_u64(), Some(96 | 128 | 160 | 192 | 256 | 320)),
             _ => false,
         })
@@ -107,9 +128,9 @@ pub(super) fn validate(tape: &Value) -> Result<()> {
             || recipe.get("start_seconds").unwrap_or(&json!(0)) != &receipt["start_seconds"]
             || recipe.as_object().map(|v| v.len())
                 != Some(3 + usize::from(recipe.get("start_seconds").is_some()))
-            || !recipe["variants"]
-                .as_array()
-                .is_some_and(|v| v.len() == tracks.len() && v.iter().all(variant_ok))
+            || !recipe["variants"].as_array().is_some_and(|v| {
+                v.len() == tracks.len() && v.iter().zip(tracks).all(|(v, t)| variant_ok(v, t))
+            })
         {
             return Err("Invalid VideoBench recipe or inconsistent master cue".into());
         }
@@ -121,7 +142,7 @@ pub(super) fn validate(tape: &Value) -> Result<()> {
             || !track.as_object().is_some_and(|obj| {
                 obj.iter().all(|(key, v)| match key.as_str() {
                     "id" | "bytes" | "sha256" => true,
-                    "codec" => allowed(v, "h264 hevc"),
+                    "codec" => allowed(v, "h264 hevc av1"),
                     "manifest_sha256" => v.as_str().is_some_and(valid_id),
                     "elapsed_ms" => v.is_null() || in_range(v, 0, JS_INT),
                     "frames" | "width" | "height" | "attempts" => in_range(v, 1, JS_INT),
@@ -2328,6 +2349,53 @@ mod tests {
     }
 
     #[test]
+    fn worker_recipes_match_their_own_encoder_and_readback() {
+        for backend in ["videotoolbox", "nvenc", "qsv"] {
+            for codec in ["h264", "hevc"] {
+                let track = json!({"codec":codec,"width":640,"height":360});
+                let v = json!({"codec":format!("{codec}_{backend}"),"preset":"default",
+                    "bitrate_kbps":1200,"width":640,"height":360});
+                assert!(variant_ok(&v, &track));
+                let mut main10 = v.clone();
+                main10["pixel_format"] = json!("yuv420p10le");
+                assert_eq!(variant_ok(&main10, &track), codec == "hevc");
+                for (key, value) in [
+                    ("max_b_frames", json!(0)),
+                    ("command", json!("ignored")),
+                    ("pixel_format", json!("yuv422p")),
+                    ("preset", json!("fast")),
+                    ("width", json!(320)),
+                    ("codec", json!("ffmpeg")),
+                ] {
+                    let mut bad = v.clone();
+                    bad[key] = value;
+                    assert!(!variant_ok(&bad, &track));
+                }
+                let mut quality = v.clone();
+                quality.as_object_mut().unwrap().remove("bitrate_kbps");
+                quality["crf"] = json!(23);
+                assert!(!variant_ok(&quality, &track));
+            }
+        }
+        let v =
+            json!({"codec":"libsvtav1","crf":26,"preset":"medium","pixel_format":"yuv420p10le"});
+        assert!(variant_ok(&v, &json!({"codec":"av1"})));
+        assert!(!variant_ok(&v, &json!({"codec":"hevc"})));
+        for (key, value) in [
+            ("max_b_frames", json!(1)),
+            ("preset", json!("slower")),
+            ("pixel_format", json!("yuv444p")),
+            ("width", json!(32)),
+        ] {
+            let mut bad = v.clone();
+            bad["width"] = json!(320);
+            bad["height"] = json!(180);
+            bad[key] = value;
+            assert!(!variant_ok(&bad, &Value::Null));
+        }
+    }
+
+    #[test]
     fn refuse_extra_fields_and_invalid_pair_evidence() {
         for (key, value) in [
             ("url", json!("ignored")),
@@ -2347,8 +2415,8 @@ mod tests {
         assert!(settings_ok(&unpaired, [&Value::Null; 2]));
         let mut v = json!({"crf":20,"preset":"fast","codec":"libx265","width":320,"height":240,
             "audio_kbps":128,"fps":"30000/1001","pixel_format":"yuv422p10le"});
-        assert!(variant_ok(&v));
+        assert!(variant_ok(&v, &Value::Null));
         v["path"] = json!("ignored");
-        assert!(!variant_ok(&v));
+        assert!(!variant_ok(&v, &Value::Null));
     }
 }

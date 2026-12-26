@@ -200,6 +200,39 @@ mod tests {
     }
 
     #[test]
+    fn reopen_mixed_worker_queue_and_export_only_the_selected_recipe() -> Result<()> {
+        let tmp = tempdir()?;
+        let root = tmp.path().join("library");
+        let export = tmp.path().join("export");
+        let mut queue = fixture(&export)?;
+        let sweep = json!({"schema":"videobench.sweep.v1","start_seconds":7,"seconds":3,
+            "variants":[{"codec":"libsvtav1","preset":"fast","crf":26},
+                {"codec":"hevc_videotoolbox","preset":"default","bitrate_kbps":4000,"pixel_format":"yuv420p10le"}]});
+        queue["sweep_sha256"] = json!(metadata(&export.join("sweep.json"), &sweep)?);
+        queue["variants"][0]["codec"] = json!("av1");
+        queue["variants"][1]["codec"] = json!("h264");
+        let receipt = export.join("Queue.json");
+        let pin = metadata(&receipt, &queue)?;
+        assert!(import_queue(&root, "Wrong codec", &export, &pin).is_err());
+        assert_eq!(fs::read_dir(&root)?.count(), 0);
+        queue["variants"][1]["codec"] = json!("hevc");
+        let pin = metadata(&receipt, &queue)?;
+        let tape = import_queue(&root, "Worker settings", &export, &pin)?;
+        let id = tape["id"].as_str().unwrap();
+        assert_eq!(verify(&root, id)?, tape);
+        let pair = open_pair(&root, id, "VB01", &tmp.path().join("pair"))?;
+        assert_eq!(pair["recipe"], sweep);
+        assert_eq!(pair["tracks"][0]["codec"], "av1");
+        let selected = tmp.path().join("selected");
+        let replay = export_recipe(&root, id, &selected, Some("VB02"))?;
+        assert_eq!(replay["outputs"][0]["source_variant"], "VB02");
+        let result: Value = serde_json::from_slice(&fs::read(selected.join("sweep.json"))?)?;
+        assert_eq!(result["variants"], json!([sweep["variants"][1]]));
+        assert_eq!(result["start_seconds"], 7);
+        Ok(())
+    }
+
+    #[test]
     fn export_preserves_recipe_mapping_and_checks_master() -> Result<()> {
         let tmp = tempdir()?;
         let root = tmp.path().join("library");

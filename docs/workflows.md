@@ -2,7 +2,7 @@
 
 [Start a library](../README.md#start-a-library) · [Import a queue](#import-a-queue) · [Record a pair](#measure-and-record-a-pair) · [Compare reviews](#compare-saved-reviews) · [Repeat an encode](#rerun-a-recipe) · [Commands](#command-reference)
 
-These examples use the coordinated 1.0.0 release on macOS or Linux. Use matching VideoBench and TapeDeck builds for saved graphs, review selection and recipe export. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
+These examples use the coordinated 1.1.0 release on macOS or Linux. Use matching VideoBench and TapeDeck builds for saved graphs, review selection and recipe export. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
 
 Start from the TapeDeck checkout. If you opened a new shell, run `cargo build --locked` and set `td="$PWD/target/debug/tapedeck"`. Rust handles the catalog, streaming, file checks and storage transfers. The viewer uses Rust compiled to WebAssembly for title search and the browser’s decoder for playback. Keep your own recordings, libraries, exports and credentials outside Git.
 
@@ -34,6 +34,8 @@ Use a local library path such as `./library` or an absolute path. TapeDeck rejec
 The importer checks the queue receipt, the sweep digest and the bytes of the master and every encode before adding a tape. A master excerpt starting at 7 seconds lines up with 0 seconds on each encode. This clock offset helps you switch versions while watching. VideoBench handles frame matching.
 
 The library keeps the recipe, worker reports for each encode, timing and content digests. Choose **B** in the viewer and expand its recipe to inspect the selected version. A track can show the codec, size, frame count, attempts and elapsed time. These are worker observations. A playback offset alone cannot establish a frame match.
+
+A single queue can include software H.264, HEVC and SVT-AV1 plus VideoToolbox, NVENC or Intel Quick Sync H.264 and HEVC. TapeDeck checks the allowed settings for each encoder. It compares the requested codec and any explicit dimensions with the worker’s reported values when supplied. The library can store a recipe for a device it lacks. Playback still depends on the local decoder.
 
 ## Measure and record a pair
 
@@ -103,7 +105,7 @@ For a trusted, self-contained master, use a local VideoBench checkout at `$BENCH
 python3 -IB "$BENCH/tools/framealign-lab" --config ./repeat/sweep.json --out ./new-results ./repeat/master.mp4
 ```
 
-Or use a fresh [worker queue](https://github.com/groovybits/videobench/blob/main/tools/VARIANT-QUEUE.md).
+Or use a fresh [worker queue](https://github.com/groovybits/videobench/blob/main/tools/VARIANT-QUEUE.md). Before replaying a hardware recipe, run `python3 -IB "$BENCH/tools/variant-queue.py" capabilities` on that worker. Check `format_tests` for the exact encoder and requested format. For example, HEVC Main 10 needs a passing `yuv420p10le` test. If unavailable, keep the original export and prepare a separate recipe for another encoder.
 
 ```sh
 python3 -IB "$BENCH/tools/variant-queue.py" init ./new-queue ./repeat/master.mp4 ./repeat/sweep.json

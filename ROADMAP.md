@@ -63,7 +63,11 @@ Follow the illustrated README from a clean checkout. Create and reopen a test ta
 
 Verify a clean installation, an upgrade and a rollback with a populated library. Compare the media, settings and reviews after restoring from an independent backup. Follow the [Perception Studio release plan](https://ensomnia.net/lab/roadmap/#road-to-1-0).
 
-## After 1.0.0 · Station rehearsal
+## 1.1.0 · Reopen worker recipes
+
+[Import a mixed queue](docs/workflows.md#import-a-queue) and export one selected recipe after reopening the tape. Check the original variant ID, master digest and excerpt before running it again. Verify the requested hardware format on the destination worker.
+
+## Future work · Station rehearsal
 
 Use the same tape IDs to rehearse a station schedule. Include timed starts, pre-rolls, commercial breaks, IDs, slates, live holds, return cues, a fallback for missing media and a record of what actually played. Check a recording of the rehearsal against the schedule before enabling live output.
 
