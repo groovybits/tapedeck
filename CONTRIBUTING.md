@@ -1,5 +1,7 @@
 # Contributing to TapeDeck
 
+Maintaining a release? Follow the [branch, verification and handoff steps](RELEASING.md).
+
 Help a new user find the right encode or recover a review. [Ask in the suite forum](https://github.com/groovybits/videobench/discussions) or [report a bug](https://github.com/groovybits/tapedeck/issues/new/choose). For your first change, try making a message clearer or adding a test for a missing or incomplete recording.
 
 ## Find the code
