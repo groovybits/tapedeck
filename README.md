@@ -122,4 +122,4 @@ TapeDeck copies up to 16 encodes per master without transcoding. It works offlin
 
 Reports are public. Use [generated clips](docs/workflows.md#make-sample-clips) in a scratch library. Remove paths, tape IDs, bucket names and credentials. Keep recordings and manifests private.
 
-[Architecture and runbooks](https://github.com/groovybits/videobench/tree/main/docs/studio) · [Contributor guide](CONTRIBUTING.md) · [Project wiki](https://github.com/groovybits/tapedeck/wiki)
+[Architecture and runbooks](https://github.com/groovybits/videobench/tree/main/docs/studio) · [Contributor guide](CONTRIBUTING.md) · [Release guide](RELEASING.md) · [Project wiki](https://github.com/groovybits/tapedeck/wiki)
