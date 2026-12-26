@@ -1,5 +1,6 @@
 name: Report a TapeDeck bug
 description: Tell us what happened so we can reproduce it.
+labels: ["bug"]
 body:
   - type: markdown
     attributes:
@@ -8,8 +9,9 @@ body:
   - type: input
     id: environment
     attributes:
-      label: TapeDeck version, OS and CLI or viewer
-      description: If you are unsure, tell us how you started the tool.
+      label: TapeDeck version, OS and CLI or local viewer
+      description: >-
+        Run `tapedeck --version` or `target/debug/tapedeck --version` from a checkout. For the viewer, include the browser and version. For imports, include the VideoBench version if known.
     validations:
       required: true
   - type: textarea

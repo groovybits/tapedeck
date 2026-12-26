@@ -1,6 +1,6 @@
 # TapeDeck · Perception Studio
 
-[Perceptual Studio manuals](https://ensomnia.net/lab/manuals/) · [Architecture, runbooks and documentation source](https://github.com/groovybits/videobench/tree/main/docs/studio)
+[Perception Studio](https://ensomnia.net/lab/) · [Install](https://ensomnia.net/lab/#install) · [Manuals](https://ensomnia.net/lab/manuals/) · [Support](https://ensomnia.net/lab/support/) · [Architecture and runbooks](https://github.com/groovybits/videobench/tree/main/docs/studio)
 
 TapeDeck keeps a master recording, its encodes and their reviews together in a private library on your Mac or Linux computer. Switch between versions as you watch, then reopen the exact pair you measured in [VideoBench](https://ensomnia.net/lab/videobench/).
 
@@ -10,7 +10,15 @@ TapeDeck keeps a master recording, its encodes and their reviews together in a p
 
 Compare two saved reviews, return to a [picture, transport or VMAF graph](docs/reviews.md#picture-and-transport-graphs), or repeat a recipe. [Recover a program and two encodes](docs/recover-program.md) to check which recording each one used and what the operator approved for each outlet.
 
-**[Try the live player](https://ensomnia.net/lab/videobench/)** · Start with **Test Signals → Quick test card → Run reel**. For your own clips, use **TapeDeck** to keep the decks together. The browser shelf and the Rust library are separate stores.
+## Choose where to save
+
+| Where you work | How to return to a comparison |
+| --- | --- |
+| [VideoBench in a browser](https://ensomnia.net/lab/videobench/) | Choose **TapeDeck → Save tape**, then **My tapes → Load** on the same site, device and browser profile. Keep the original clips and save each encode separately. |
+| [VideoBench for Mac](https://ensomnia.net/lab/#install) | On macOS 14 or later, extract the ZIP and move the signed, notarized app to Applications. Use **File → Save Local Tape…** and **File → Open Local Tape…** to work with a folder. |
+| TapeDeck CLI on macOS or Linux | [Start a library](#start-a-library) to keep multiple revisions, import queue results or [verify a private backup](docs/native-storage.md). |
+
+These stores are separate. [Transfer a measured pair](docs/workflows.md#save-from-browser-videobench) before clearing site data. A CSV contains measurements only.
 
 ## One tape, two encodes
 
@@ -26,11 +34,12 @@ Each review belongs to one master and one encode. Recording a new review gives t
 
 ## Start a library
 
-From this checkout, use a current stable Rust toolchain and three clips your browser can play. Substitute your own file paths or [generate short sample clips](docs/workflows.md#make-sample-clips). Choose a fresh library folder with room for a copy of each file.
+Use a current stable Rust toolchain with Cargo from the [1.0.0 source checkout](https://github.com/groovybits/tapedeck/tree/suite-v1.0.0). For the example, [generate three short MP4s](docs/workflows.md#make-sample-clips) or substitute your own playable clips. Choose a fresh library folder with room for a copy of each file. Keep real recordings and libraries outside the checkout.
 
 ```sh
 cargo build --locked
 td="$PWD/target/debug/tapedeck"
+"$td" --version
 "$td" setup ./library
 "$td" add ./library "Sunset test" ./master.mp4 ./small.mp4 ./large.mp4
 ```
@@ -54,7 +63,13 @@ Already ran a batch? [Import the queue export](docs/workflows.md#import-a-queue)
 
 ## Reopen a measured comparison
 
-[Open the pair in VideoBench and record a review](docs/workflows.md#measure-and-record-a-pair). The second encode above is `VB02`. Export the new revision to recover the clips, cues and saved measurements without running analysis again.
+After stopping the viewer, export the master and second encode to a new folder.
+
+```sh
+"$td" open ./library "$ID" VB02 ./compare-second
+```
+
+With the sample MP4s you get `A.mp4`, `B.mp4`, `Tape.json` and `Review.json`. In the browser, use **TapeDeck → Open folder…** or **Select files…** and include all four files. In the Mac app, choose **File → Open Local Tape…** and select the folder. [Analyze the pair and record the review](docs/workflows.md#measure-and-record-a-pair) to get a new revision ID. Open that revision to revisit the saved measurements.
 
 ### Save from browser VideoBench
 
@@ -84,12 +99,16 @@ Keep the review of the original program copy on a source tape. Use that exact co
 
 TapeDeck copies up to 16 encodes per master without transcoding. It works offline after the build. The viewer is read-only and local. Only explicit `save` or `backup` commands send recordings to [private MinIO or S3 storage](docs/native-storage.md). Public HLS delivery is separate. Existing libraries and browser saves stay in place.
 
-**For 1.0**, we aim to verify that the same recordings, settings and reviews reopen after a clean install, an upgrade, a rollback and a restore from an independent backup. [TapeDeck roadmap](ROADMAP.md) · [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md)
+[Before upgrading or rolling back](docs/native-storage.md#upgrade-and-roll-back-a-library), keep the previous executable and back up each revision you need. Restore to a new folder, verify its ID and reopen a measured pair to check its ratings and settings.
+
+[TapeDeck roadmap](ROADMAP.md) · [Suite roadmap](https://github.com/groovybits/videobench/blob/main/ROADMAP.md)
 
 [Review format](docs/reviews.md) · [Changes](CHANGELOG.md) · [Tests and WebAssembly build](CONTRIBUTING.md) · [Privacy and security](SECURITY.md) · [MIT license](LICENSE)
 
 ## Get involved
 
-[Ask a question](https://github.com/groovybits/videobench/discussions/categories/q-a) · [Read the wiki](https://github.com/groovybits/tapedeck/wiki) · [Report a bug](https://github.com/groovybits/tapedeck/issues/new/choose)
+[Ask a setup question](https://github.com/groovybits/videobench/discussions/categories/q-a) or [report a TapeDeck bug](https://github.com/groovybits/tapedeck/issues/new/choose). Include the output of `"$td" --version`, your OS, the failing command or viewer action and what you expected. For the in-player shelf, use [VideoBench support](https://ensomnia.net/lab/support/).
 
-We welcome feedback on the first library setup, restoring a tape and switching reviews. [Help improve TapeDeck](CONTRIBUTING.md) using generated clips and a scratch library.
+Reports are public. Use [generated clips](docs/workflows.md#make-sample-clips) in a scratch library. Remove paths, tape IDs, bucket names and credentials. Keep recordings and manifests private.
+
+[Contributor guide](CONTRIBUTING.md) · [Project wiki](https://github.com/groovybits/tapedeck/wiki)

@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Get VideoBench support
+    url: https://ensomnia.net/lab/support/
+    about: Check setup, storage and playback in the browser or app before filing a player issue.
   - name: Ask the Perception Studio community
     url: https://github.com/groovybits/videobench/discussions/categories/q-a
     about: Get help with the player, storage, matching or FFmpeg.
