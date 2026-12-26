@@ -67,7 +67,10 @@ Preview measurements retain the sample map, unpaired timestamps and capture warn
 1. Load the original into **A** and the encode into **B**. **Analyze on load** inspects one clip and compares both when ready. A replacement clears the old report. To set cues first, turn off **Analyzers → Analyze on load**, then choose **Analyze**.
 2. For a full-file score, choose **Add VMAF** during analysis or run **VMAF** separately. A score can be saved without a preview. Wait for scoring to finish.
 3. Open **TapeDeck**, name the tape and choose **Save tape** or **Save active only**. For two encodes, **Save active only** keeps the graphs for the selected pair. Use **Load** on that shelf row to reopen it.
-4. To record a browser score in the native library, choose **Tape.json ↓** on the **Saved VMAF** row. Put the file in a new folder with copies of the exact recordings named as shown, such as `A.mov` and `B.mp4`. Use this folder as `MEASURED` in [the record command](#measure-and-record-a-pair). To open the resulting library export in the browser, choose **TapeDeck → Open folder…** or **Select files…** and include all four files.
+4. In **My tapes**, choose **Tape.json ↓** on the **Saved pair** or **Saved VMAF** row. Put it in a new folder with copies of the exact recordings named as shown, such as `A.mov` and `B.mp4`. Use this folder as `MEASURED` in [the record command](#measure-and-record-a-pair).
+5. To reopen the new revision, export it with `open`. In **TapeDeck**, choose **Open folder…** or **Select files…** and include both recordings, `Tape.json` and `Review.json`.
+
+**If the transfer fails**, check that both clips are MP4, MOV or WebM and the saved pair includes a preview or VMAF measurement. A `Tape.json` export is limited to 4 MiB. For a larger report, keep the original shelf entry and analyze a shorter interval for transfer.
 
 Keep the downloaded JSON private. It can contain file fingerprints, preview times, scores and per-picture readings. Clearing browser storage or closing a private session can remove the shelf copy.
 
