@@ -2,7 +2,15 @@
 
 [GitHub releases](https://github.com/groovybits/tapedeck/releases) · [All suite releases](https://github.com/groovybits/videobench/releases)
 
-Each entry below points to an existing source tag. A suite release can reuse the same component. Older entries also cover source tags without standalone packages.
+Each entry identifies the source tag for its suite version. A suite release can reuse the same component. Older entries also cover source tags without standalone packages.
+
+## suite-v1.1.0
+
+**Keep AV1 and hardware settings with a reviewed encode**
+
+Import a VideoBench queue with SVT-AV1, VideoToolbox, NVENC or Intel Quick Sync settings. Reopen the selected track and export its exact recipe, including HEVC Main 10. TapeDeck checks the encoder options and rejects conflicting codec or size reports. Check hardware support on the worker before replay.
+
+[Suite release](https://github.com/groovybits/videobench/releases/tag/suite-v1.1.0) · [Source versions](https://github.com/groovybits/videobench/blob/suite-v1.1.0/suite.json) · [Tagged source](https://github.com/groovybits/tapedeck/tree/suite-v1.1.0)
 
 ## suite-v1.0.0
 

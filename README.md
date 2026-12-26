@@ -6,7 +6,7 @@ TapeDeck keeps a master recording, its encodes and their reviews together in a p
 
 [Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference) · [Credits & contributions](https://ensomnia.net/lab/credits/)
 
-**Perception Studio 1.0.0** · [Release changes](CHANGELOG.md) · [Previous 0.9.0 source](https://github.com/groovybits/tapedeck/tree/suite-v0.9.0)
+**Perception Studio 1.1.0** · [Release changes](CHANGELOG.md) · [Previous 1.0.0 source](https://github.com/groovybits/tapedeck/tree/suite-v1.0.0)
 
 Compare two saved reviews, return to a [picture, transport or VMAF graph](docs/reviews.md#picture-and-transport-graphs), or repeat a recipe. [Recover a program and two encodes](docs/recover-program.md) to check which recording each one used and what the operator approved for each outlet.
 
@@ -34,7 +34,7 @@ Each review belongs to one master and one encode. Recording a new review gives t
 
 ## Start a library
 
-Use a current stable Rust toolchain with Cargo from the [1.0.0 source checkout](https://github.com/groovybits/tapedeck/tree/suite-v1.0.0). For the example, [generate three short MP4s](docs/workflows.md#make-sample-clips) or substitute your own playable clips. Choose a fresh library folder with room for a copy of each file. Keep real recordings and libraries outside the checkout.
+Use a current stable Rust toolchain with Cargo from the [1.1.0 source checkout](https://github.com/groovybits/tapedeck/tree/suite-v1.1.0). For the example, [generate three short MP4s](docs/workflows.md#make-sample-clips) or substitute your own playable clips. Choose a fresh library folder with room for a copy of each file. Keep real recordings and libraries outside the checkout.
 
 ```sh
 cargo build --locked
@@ -59,7 +59,7 @@ Press **Control-C** to stop the viewer. To return later, run `"$td" list ./libra
 
 ## Bring in a VideoBench experiment
 
-Already ran a batch? [Import the queue export](docs/workflows.md#import-a-queue) in place of `add` to keep the encoder settings, worker reports and timing. If the excerpt starts seven seconds into the master, switching to B there takes you to the beginning of the encode.
+Already ran a batch? TapeDeck can keep software H.264, HEVC and SVT-AV1 alongside hardware H.264 and HEVC recipes. [Import the queue export](docs/workflows.md#import-a-queue) in place of `add` to keep the encoder settings, worker reports and timing. If the excerpt starts seven seconds into the master, switching to B there takes you to the beginning of the encode.
 
 ## Reopen a measured comparison
 

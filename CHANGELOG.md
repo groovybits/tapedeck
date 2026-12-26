@@ -1,5 +1,9 @@
 # TapeDeck changes
 
+## 1.1.0 · Keep AV1 and hardware settings with a reviewed encode
+
+Import a VideoBench queue with SVT-AV1, VideoToolbox, NVENC or Intel Quick Sync settings. Reopen the selected track and export its exact recipe, including HEVC Main 10. TapeDeck checks the encoder options and rejects conflicting codec or size reports. Check hardware support on the worker before replay.
+
 ## 1.0.0 · Restore a reviewed comparison across versions
 
 Check the media, settings, ratings and measurements after restoring a saved revision. Use a separate backup for each revision you need to keep. Share a review through a new object path so an earlier link cannot open a replacement.

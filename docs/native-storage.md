@@ -1,6 +1,6 @@
 # Save a TapeDeck recording in private MinIO or S3
 
-**TapeDeck 1.0.0 backs up the selected tape and its reviews.** Keep exported [outlet decisions](rights.md#recover-the-decision) and [source links](recover-program.md) separately, with their IDs in a trusted record. Restoring a tape alone grants no outlet eligibility.
+**TapeDeck 1.1.0 backs up the selected tape and its reviews.** Keep exported [outlet decisions](rights.md#recover-the-decision) and [source links](recover-program.md) separately, with their IDs in a trusted record. Restoring a tape alone grants no outlet eligibility.
 
 Local TapeDeck operations need no cloud account. An explicit save transfers the selected tape’s title, master, variants and checksums to the configured bucket. Use recordings you have permission to store there. Keep a separate copy of the **tape ID** from ingest and the prefix you choose. The ID pins the exact manifest required for restore.
 
@@ -59,6 +59,8 @@ Look for `verified` set to true. Keep the tape ID, prefix, bucket and endpoint s
 If an upload stops, repeat `"$td" save ./library "$ID" "$prefix"`. If only the recovery stopped, skip that upload. Use `"$td" restore ./retry "$ID" "$prefix"` with an unused folder and check `"$td" verify ./retry "$ID"`. No existing tape needs to be removed.
 
 ## Upgrade and roll back a library
+
+TapeDeck 1.1.0 can read earlier 1.0.0 libraries. Keep new SVT-AV1 and hardware queue imports in a separate library if you may need to return to 1.0.0. The older reader cannot validate those recipes. Restore the original IDs into a fresh folder for rollback.
 
 1. Keep the previous TapeDeck executable. Run `tapedeck list LIBRARY` and save each revision ID you want to recover. Repeat the backup above for each ID using a fresh recovery directory. Keep the IDs and backup locations together in a separate record.
 2. Use the new version to [restore](#save-and-restore) the saved IDs into an empty library. For each ID, run `tapedeck verify LIBRARY ID`. Reopen a reviewed pair and check its measurements and ratings. For an imported queue, [export the recipe](workflows.md#rerun-a-recipe) and check the settings.
