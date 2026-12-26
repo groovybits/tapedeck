@@ -1,8 +1,8 @@
 # TapeDeck · Perception Studio
 
-[Perception Studio](https://ensomnia.net/lab/) · [Install](https://ensomnia.net/lab/#install) · [Manuals](https://ensomnia.net/lab/manuals/) · [Support](https://ensomnia.net/lab/support/) · [Architecture and runbooks](https://github.com/groovybits/videobench/tree/main/docs/studio)
+[Perception Studio](https://ensomnia.net/lab/) · [Downloads](https://ensomnia.net/lab/#downloads) · [Devices](https://ensomnia.net/lab/#devices) · [Use cases](https://ensomnia.net/lab/features/#use-cases) · [Manuals](https://ensomnia.net/lab/manuals/) · [Support](https://ensomnia.net/lab/support/)
 
-TapeDeck keeps a master recording, its encodes and their reviews together in a private library on your Mac or Linux computer. Switch between versions as you watch, then reopen the exact pair you measured in [VideoBench](https://ensomnia.net/lab/videobench/).
+TapeDeck keeps a master recording, its encodes and their reviews together. In [VideoBench](https://ensomnia.net/lab/videobench/), save a comparison and return to the same pictures and scores. Use the TapeDeck command line on macOS or Linux to keep a private library with multiple revisions and verified backups.
 
 [Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference) · [Credits & contributions](https://ensomnia.net/lab/credits/)
 
@@ -14,11 +14,22 @@ Compare two saved reviews, return to a [picture, transport or VMAF graph](docs/r
 
 | Where you work | How to return to a comparison |
 | --- | --- |
-| [VideoBench in a browser](https://ensomnia.net/lab/videobench/) | Choose **TapeDeck → Save tape**, then **My tapes → Load** on the same site, device and browser profile. Keep the original clips and save each encode separately. |
-| [VideoBench for Mac](https://ensomnia.net/lab/#install) | On macOS 14 or later, extract the ZIP and move the signed, notarized app to Applications. Use **File → Save Local Tape…** and **File → Open Local Tape…** to work with a folder. |
+| [VideoBench in a browser](https://ensomnia.net/lab/videobench/) | Load your master in **A** and an encode in **B**. After analysis, choose **TapeDeck → Save tape**. Reopen it with **My tapes → Load** on the same site, device and browser profile. |
+| [Full Mac app · VideoBench 1.1.0 DMG](https://ensomnia.net/lab/downloads/VideoBench-macOS-1.1.0-96d8903f.dmg) | On Intel or Apple silicon with macOS 14 or later, open the signed and notarized DMG and drag **VideoBench** to **Applications**. Choose **File → Save Local Tape…** and reopen the folder with **File → Open Local Tape…**. |
 | TapeDeck CLI on macOS or Linux | [Start a library](#start-a-library) to keep multiple revisions, import queue results or [verify a private backup](docs/native-storage.md). |
 
-These stores are separate. [Transfer a measured pair](docs/workflows.md#save-from-browser-videobench) before clearing site data. A CSV contains measurements only.
+These stores are separate. Keep your original clips and save each encoded movie separately. [Transfer a measured pair](docs/workflows.md#save-from-browser-videobench) before clearing site data. A CSV contains measurements only.
+
+<details>
+<summary>Use VideoBench on Windows, Android, iPhone or iPad</summary>
+
+Open the [web player](https://ensomnia.net/lab/videobench/). On Windows, use Chrome or Edge and install the app from the browser menu if offered. On Android, open Chrome’s menu and choose **Add to Home screen**. If the option is missing, bookmark the page.
+
+On iPhone or iPad, use the web player. The native app requires a TestFlight invitation and iOS or iPadOS 18 or later.
+
+The U.S. App Store listing is pending. The planned listing covers iPhone, iPad and compatible Apple silicon Macs running macOS 15 or later. [Check App Store availability](https://ensomnia.net/lab/#apple-store) or [get setup help for your device](https://ensomnia.net/lab/support/#devices).
+
+</details>
 
 ## One tape, two encodes
 
@@ -111,4 +122,4 @@ TapeDeck copies up to 16 encodes per master without transcoding. It works offlin
 
 Reports are public. Use [generated clips](docs/workflows.md#make-sample-clips) in a scratch library. Remove paths, tape IDs, bucket names and credentials. Keep recordings and manifests private.
 
-[Contributor guide](CONTRIBUTING.md) · [Project wiki](https://github.com/groovybits/tapedeck/wiki)
+[Architecture and runbooks](https://github.com/groovybits/videobench/tree/main/docs/studio) · [Contributor guide](CONTRIBUTING.md) · [Project wiki](https://github.com/groovybits/tapedeck/wiki)

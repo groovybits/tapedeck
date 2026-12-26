@@ -2,7 +2,9 @@
 
 [Start a library](../README.md#start-a-library) · [Import a queue](#import-a-queue) · [Record a pair](#measure-and-record-a-pair) · [Compare reviews](#compare-saved-reviews) · [Repeat an encode](#rerun-a-recipe) · [Commands](#command-reference)
 
-These examples use the coordinated 1.1.0 release on macOS or Linux. Use matching VideoBench and TapeDeck builds for saved graphs, review selection and recipe export. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
+To save a comparison on this device, [open VideoBench](https://ensomnia.net/lab/videobench/) and [save a browser tape](#save-from-browser-videobench). For the full Mac app or a private library, [choose where to save](../README.md#choose-where-to-save).
+
+The command-line examples use the coordinated 1.1.0 release on macOS or Linux. Use matching VideoBench and TapeDeck builds for saved graphs, review selection and recipe export. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
 
 Start from the TapeDeck checkout. If you opened a new shell, run `cargo build --locked` and set `td="$PWD/target/debug/tapedeck"`. Rust handles the catalog, streaming, file checks and storage transfers. The viewer uses Rust compiled to WebAssembly for title search and the browser’s decoder for playback. Keep your own recordings, libraries, exports and credentials outside Git.
 
@@ -67,10 +69,14 @@ Preview measurements retain the sample map, unpaired timestamps and capture warn
 ## Save from browser VideoBench
 
 1. Load the original into **A** and the encode into **B**. **Analyze on load** inspects one clip and compares both when ready. A replacement clears the old report. To set cues first, turn off **Analyzers → Analyze on load**, then choose **Analyze**.
-2. For a full-file score, choose **Add VMAF** during analysis or run **VMAF** separately. A score can be saved without a preview. Wait for scoring to finish.
-3. Open **TapeDeck**, name the tape and choose **Save tape** or **Save active only**. For two encodes, **Save active only** keeps the graphs for the selected pair. Use **Load** on that shelf row to reopen it.
-4. In **My tapes**, choose **Tape.json ↓** on the **Saved pair** or **Saved VMAF** row. Put it in a new folder with copies of the exact recordings named as shown, such as `A.mov` and `B.mp4`. Use this folder as `MEASURED` in [the record command](#measure-and-record-a-pair).
-5. To reopen the new revision, export it with `open`. In **TapeDeck**, choose **Open folder…** or **Select files…** and include both recordings, `Tape.json` and `Review.json`.
+2. For an optional full-file score on supported clips, choose **Add VMAF** during analysis or run **VMAF** separately. A score can be saved without a preview. Wait for scoring to finish.
+3. Open **TapeDeck** and name the tape. For one encode, choose **Save tape**. For two, choose **Save both encodes** to keep both reviews here or **Save active only** to keep the selected pair and its graphs for transfer.
+4. Return to **My tapes → Load** on the same site, device and browser profile.
+
+To move a measured pair into a [private library](../README.md#start-a-library), keep the two recordings and follow these steps.
+
+1. In **My tapes**, choose **Tape.json ↓** on the **Saved pair** or **Saved VMAF** row. Put it in a new folder with copies of the exact recordings named as shown, such as `A.mov` and `B.mp4`. Use this folder as `MEASURED` in [the record command](#measure-and-record-a-pair).
+2. To reopen the new revision, export it with `open`. In **TapeDeck**, choose **Open folder…** or **Select files…** and include both recordings, `Tape.json` and `Review.json`.
 
 **If the transfer fails**, check that both clips are MP4, MOV or WebM and the saved pair includes a preview or VMAF measurement. A `Tape.json` export is limited to 4 MiB. For a larger report, keep the original shelf entry and analyze a shorter interval for transfer.
 
