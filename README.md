@@ -6,6 +6,10 @@ TapeDeck keeps a master recording, its encodes and their reviews together. In [V
 
 [Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference) · [Credits & contributions](https://ensomnia.net/lab/credits/)
 
+![The TapeDeck shelf in VideoBench shows a master and web copy saved together, with a Load button under Recent tapes.](docs/videobench-tapedeck.png)
+
+*In VideoBench 1.8.3, choose **Load** under **Recent tapes** to reopen both clips in the same browser profile.*
+
 **Perception Studio 1.1.0** · [Release changes](CHANGELOG.md) · [Previous 1.0.0 source](https://github.com/groovybits/tapedeck/tree/suite-v1.0.0)
 
 Compare two saved reviews, return to a [picture, transport or VMAF graph](docs/reviews.md#picture-and-transport-graphs), or repeat a recipe. [Recover a program and two encodes](docs/recover-program.md) to check which recording each one used and what the operator approved for each outlet.
