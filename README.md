@@ -1,8 +1,10 @@
 # TapeDeck · Perception Studio
 
-[Perception Studio](https://ensomnia.net/lab/) · [Downloads](https://ensomnia.net/lab/#downloads) · [Devices](https://ensomnia.net/lab/#devices) · [Use cases](https://ensomnia.net/lab/features/#use-cases) · [Manuals](https://ensomnia.net/lab/manuals/) · [Support](https://ensomnia.net/lab/support/)
+[Perception Studio](https://ensomnia.net/lab/) · [Downloads](https://ensomnia.net/lab/downloads/) · [Devices](https://ensomnia.net/lab/support/#devices) · [Use cases](https://ensomnia.net/lab/features/#use-cases) · [Historical 1.1.0 manuals](https://ensomnia.net/lab/manuals/) · [Support](https://ensomnia.net/lab/support/)
 
 TapeDeck keeps a master recording, its encodes and their reviews together. In [VideoBench](https://ensomnia.net/lab/videobench/), save a comparison and return to the same pictures and scores. Use the TapeDeck command line on macOS or Linux to keep a private library with multiple revisions and verified backups.
+
+[Perception Studio 2.0.0](https://github.com/groovybits/videobench/releases/tag/suite-v2.0.0) uses **TapeDeck 1.1.0** for the command-line library and local viewer. [Check the component versions](https://github.com/groovybits/videobench/blob/suite-v2.0.0/suite.json).
 
 [Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference) · [Credits & contributions](https://ensomnia.net/lab/credits/)
 
@@ -10,7 +12,7 @@ TapeDeck keeps a master recording, its encodes and their reviews together. In [V
 
 *In VideoBench 1.8.3, choose **Load** under **Recent tapes** to reopen both clips in the same browser profile.*
 
-**Perception Studio 1.1.0** · [Release changes](CHANGELOG.md) · [Previous 1.0.0 source](https://github.com/groovybits/tapedeck/tree/suite-v1.0.0)
+[TapeDeck release changes](CHANGELOG.md) · [Previous 1.0.0 source](https://github.com/groovybits/tapedeck/tree/suite-v1.0.0)
 
 Compare two saved reviews, return to a [picture, transport or VMAF graph](docs/reviews.md#picture-and-transport-graphs), or repeat a recipe. [Recover a program and two encodes](docs/recover-program.md) to check which recording each one used and what the operator approved for each outlet.
 
@@ -18,8 +20,8 @@ Compare two saved reviews, return to a [picture, transport or VMAF graph](docs/r
 
 | Where you work | How to return to a comparison |
 | --- | --- |
-| [VideoBench in a browser](https://ensomnia.net/lab/videobench/) | Load your master in **A** and an encode in **B**. After analysis, choose **TapeDeck → Save tape**. Reopen it with **My tapes → Load** on the same site, device and browser profile. |
-| [Full Mac app · VideoBench 1.1.0 DMG](https://ensomnia.net/lab/downloads/VideoBench-macOS-1.1.0-96d8903f.dmg) | On Intel or Apple silicon with macOS 14 or later, open the signed and notarized DMG and drag **VideoBench** to **Applications**. Choose **File → Save Local Tape…** and reopen the folder with **File → Open Local Tape…**. |
+| [VideoBench in a browser](https://ensomnia.net/lab/videobench/) | Load your master in **A** and an encode in **B**. After analysis, open **TapeDeck → My tapes**, name the tape and choose **Save tape**. Reopen it with **Recent ↓ → Load** on the same site, device and browser profile. |
+| [VideoBench 2.0.0 for Mac](https://ensomnia.net/lab/downloads/#mac-download) | On Intel or Apple silicon with macOS 14 or later, open the signed and notarized DMG and drag **VideoBench** to **Applications**. Choose **File → Save Local Tape…** and reopen the folder with **File → Open Local Tape…**. |
 | TapeDeck CLI on macOS or Linux | [Start a library](#start-a-library) to keep multiple revisions, import queue results or [verify a private backup](docs/native-storage.md). |
 
 These stores are separate. Keep your original clips and save each encoded movie separately. [Transfer a measured pair](docs/workflows.md#save-from-browser-videobench) before clearing site data. A CSV contains measurements only.
@@ -29,9 +31,9 @@ These stores are separate. Keep your original clips and save each encoded movie 
 
 Open the [web player](https://ensomnia.net/lab/videobench/). On Windows, use Chrome or Edge and install the app from the browser menu if offered. On Android, open Chrome’s menu and choose **Add to Home screen**. If the option is missing, bookmark the page.
 
-On iPhone or iPad, use the web player. The native app requires a TestFlight invitation and iOS or iPadOS 18 or later.
+On iPhone or iPad, use the web player. The native app requires iOS or iPadOS 18 or later.
 
-The U.S. App Store listing is pending. The planned listing covers iPhone, iPad and compatible Apple silicon Macs running macOS 15 or later. [Check App Store availability](https://ensomnia.net/lab/#apple-store) or [get setup help for your device](https://ensomnia.net/lab/support/#devices).
+[TestFlight 2.0.0 (73)](https://ensomnia.net/lab/downloads/#apple-store) is available to internal testers on iPhone, iPad and Mac Catalyst.
 
 </details>
 
@@ -49,7 +51,7 @@ Each review belongs to one master and one encode. Recording a new review gives t
 
 ## Start a library
 
-Use a current stable Rust toolchain with Cargo from the [1.1.0 source checkout](https://github.com/groovybits/tapedeck/tree/suite-v1.1.0). For the example, [generate three short MP4s](docs/workflows.md#make-sample-clips) or substitute your own playable clips. Choose a fresh library folder with room for a copy of each file. Keep real recordings and libraries outside the checkout.
+Build the TapeDeck CLI from the [1.1.0 source checkout](https://github.com/groovybits/tapedeck/tree/suite-v1.1.0) with stable Rust and Cargo. For the example, [generate three short MP4s](docs/workflows.md#make-sample-clips) or substitute your own playable clips. Choose a fresh library folder with room for a copy of each file. Keep real recordings and libraries outside the checkout.
 
 ```sh
 cargo build --locked
