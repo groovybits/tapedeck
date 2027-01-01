@@ -4,7 +4,7 @@
 
 To save a comparison on this device, [open VideoBench](https://ensomnia.net/lab/videobench/) and [save a browser tape](#save-from-browser-videobench). For the full Mac app or a private library, [choose where to save](../README.md#choose-where-to-save).
 
-The command-line examples use the coordinated 1.1.0 release on macOS or Linux. Use matching VideoBench and TapeDeck builds for saved graphs, review selection and recipe export. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
+The command-line examples use TapeDeck 1.1.0 on macOS or Linux. The [Perception Studio 2.0.0 manifest](https://github.com/groovybits/videobench/blob/suite-v2.0.0/suite.json) lists the VideoBench and TapeDeck versions for this release. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
 
 Start from the TapeDeck checkout. If you opened a new shell, run `cargo build --locked` and set `td="$PWD/target/debug/tapedeck"`. Rust handles the catalog, streaming, file checks and storage transfers. The viewer uses Rust compiled to WebAssembly for title search and the browser’s decoder for playback. Keep your own recordings, libraries, exports and credentials outside Git.
 
@@ -70,8 +70,8 @@ Preview measurements retain the sample map, unpaired timestamps and capture warn
 
 1. Load the original into **A** and the encode into **B**. **Analyze on load** inspects one clip and compares both when ready. A replacement clears the old report. To set cues first, turn off **Analyzers → Analyze on load**, then choose **Analyze**.
 2. For an optional full-file score on supported clips, choose **Add VMAF** during analysis or run **VMAF** separately. A score can be saved without a preview. Wait for scoring to finish.
-3. Open **TapeDeck** and name the tape. For one encode, choose **Save tape**. For two, choose **Save both encodes** to keep both reviews here or **Save active only** to keep the selected pair and its graphs for transfer.
-4. Return to **My tapes → Load** on the same site, device and browser profile.
+3. Open **TapeDeck → My tapes** and name the tape. For one encode, choose **Save tape**. For two, choose **Save both encodes** to keep both reviews here or **Save active only** to keep the selected pair and its graphs for transfer. If the tape includes multiple clips, look for **Save tape · active report**.
+4. On the same site, device and browser profile, open **TapeDeck → Recent ↓**. Check the title and save time, then choose **Load**.
 
 To move a measured pair into a [private library](../README.md#start-a-library), keep the two recordings and follow these steps.
 
