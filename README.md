@@ -4,7 +4,7 @@
 
 TapeDeck keeps a master recording, its encodes and their reviews together. In [VideoBench](https://ensomnia.net/lab/videobench/), save a comparison and return to the same pictures and scores. Use the TapeDeck command line on macOS or Linux to keep a private library with multiple revisions and verified backups.
 
-[Perception Studio 2.0.0](https://github.com/groovybits/videobench/releases/tag/suite-v2.0.0) uses **TapeDeck 1.1.0** for the command-line library and local viewer. [Check the component versions](https://github.com/groovybits/videobench/blob/suite-v2.0.0/suite.json).
+[Perception Studio 2.1.0](https://github.com/groovybits/videobench/releases/tag/suite-v2.1.0) uses **TapeDeck 1.1.0** for the command-line library and local viewer. [Check the component versions](https://github.com/groovybits/videobench/blob/suite-v2.1.0/suite.json).
 
 [Start a library](#start-a-library) · [Import an experiment](#bring-in-a-videobench-experiment) · [Back up a tape](docs/native-storage.md) · [Command reference](docs/workflows.md#command-reference) · [Credits & contributions](https://ensomnia.net/lab/credits/)
 
@@ -21,7 +21,7 @@ Compare two saved reviews, return to a [picture, transport or VMAF graph](docs/r
 | Where you work | How to return to a comparison |
 | --- | --- |
 | [VideoBench in a browser](https://ensomnia.net/lab/videobench/) | Load your master in **A** and an encode in **B**. After analysis, open **TapeDeck → My tapes**, name the tape and choose **Save tape**. Reopen it with **Recent ↓ → Load** on the same site, device and browser profile. |
-| [VideoBench 2.0.0 for Mac](https://ensomnia.net/lab/downloads/#mac-download) | On Intel or Apple silicon with macOS 14 or later, open the signed and notarized DMG and drag **VideoBench** to **Applications**. Choose **File → Save Local Tape…** and reopen the folder with **File → Open Local Tape…**. |
+| [VideoBench 2.1.0 for Mac](https://ensomnia.net/lab/downloads/#mac-download) | On Intel or Apple silicon with macOS 14 or later, open the signed and notarized DMG and drag **VideoBench** to **Applications**. Choose **File → Save Local Tape…** and reopen the folder with **File → Open Local Tape…**. |
 | TapeDeck CLI on macOS or Linux | [Start a library](#start-a-library) to keep multiple revisions, import queue results or [verify a private backup](docs/native-storage.md). |
 
 These stores are separate. Keep your original clips and save each encoded movie separately. [Transfer a measured pair](docs/workflows.md#save-from-browser-videobench) before clearing site data. A CSV contains measurements only.
@@ -33,7 +33,7 @@ Open the [web player](https://ensomnia.net/lab/videobench/). On Windows, use Chr
 
 On iPhone or iPad, use the web player. The native app requires iOS or iPadOS 18 or later.
 
-[TestFlight 2.0.0 (73)](https://ensomnia.net/lab/downloads/#apple-store) is available to internal testers on iPhone, iPad and Mac Catalyst.
+[TestFlight 2.1.0 (74)](https://ensomnia.net/lab/downloads/#apple-store) is available to internal testers on iPhone, iPad and Mac Catalyst.
 
 </details>
 

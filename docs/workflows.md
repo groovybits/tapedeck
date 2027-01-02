@@ -4,7 +4,7 @@
 
 To save a comparison on this device, [open VideoBench](https://ensomnia.net/lab/videobench/) and [save a browser tape](#save-from-browser-videobench). For the full Mac app or a private library, [choose where to save](../README.md#choose-where-to-save).
 
-The command-line examples use TapeDeck 1.1.0 on macOS or Linux. The [Perception Studio 2.0.0 manifest](https://github.com/groovybits/videobench/blob/suite-v2.0.0/suite.json) lists the VideoBench and TapeDeck versions for this release. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
+The command-line examples use TapeDeck 1.1.0 on macOS or Linux. The [Perception Studio 2.1.0 manifest](https://github.com/groovybits/videobench/blob/suite-v2.1.0/suite.json) lists the VideoBench and TapeDeck versions for this release. To test recovery across two libraries, [follow one program through two encodes](recover-program.md).
 
 Start from the TapeDeck checkout. If you opened a new shell, run `cargo build --locked` and set `td="$PWD/target/debug/tapedeck"`. Rust handles the catalog, streaming, file checks and storage transfers. The viewer uses Rust compiled to WebAssembly for title search and the browser’s decoder for playback. Keep your own recordings, libraries, exports and credentials outside Git.
 
